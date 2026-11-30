@@ -15,6 +15,7 @@ import { CurrencyInput } from '@/components/ui/currency-input'
 import { Skeleton } from '@/components/ui/skeleton'
 import TruncatedText from '@/components/ui/tooltip/TruncatedText.vue'
 import PremiumOnboarding from '@/components/dashboard/PremiumOnboarding.vue'
+import DashboardInvoiceInsights from '@/components/dashboard/DashboardInvoiceInsights.vue'
 import IncomeEntrySheet from '@/components/incomes/IncomeEntrySheet.vue'
 import {
   useDashboardStore,
@@ -26,6 +27,7 @@ import { useAuthStore } from '@/stores/auth/auth.store'
 import { useThemeStore } from '@/stores/theme/theme.store'
 import { useToastStore } from '@/stores/toast/toast.store'
 import { cardsApi } from '@/api/cards.api'
+import { invoicesApi, type SavedInvoiceAnalysis } from '@/api/invoices.api'
 import { recurringApi } from '@/api/recurring.api'
 import { transactionsApi } from '@/api/transactions.api'
 import { usersApi } from '@/api/users.api'
@@ -386,11 +388,47 @@ watch(
 )
 
 const initialSummaryLoaded = ref(false)
+const dashboardInvoices = ref<SavedInvoiceAnalysis[]>([])
+const loadingDashboardInvoices = ref(false)
+
+const hasScopedInvoiceInsights = computed(() => {
+  if (!authStore.invoiceAnalysisEnabled || dashboardInvoices.value.length === 0) return false
+  const scoped =
+    scopeFilter.value === 'shared'
+      ? dashboardInvoices.value.filter((inv) => Boolean(inv.isShared))
+      : dashboardInvoices.value.filter((inv) =>
+          isMyResource(inv.owner ?? null, authStore.currentUserId),
+        )
+  return scoped.some((inv) => (inv.items?.length ?? 0) > 0)
+})
+
+async function loadDashboardInvoices() {
+  if (!authStore.invoiceAnalysisEnabled || loadingDashboardInvoices.value) return
+  loadingDashboardInvoices.value = true
+  try {
+    dashboardInvoices.value = await invoicesApi.list()
+  } catch {
+    // silencioso no widget complementar do Dashboard
+  } finally {
+    loadingDashboardInvoices.value = false
+  }
+}
+
+watch(
+  () => authStore.invoiceAnalysisEnabled,
+  (enabled) => {
+    if (enabled && dashboardInvoices.value.length === 0) {
+      loadDashboardInvoices()
+    }
+  },
+  { immediate: true },
+)
 
 onMounted(async () => {
   await Promise.all([
     dashboardStore.fetchSummary(),
     accountsStore.fetchAll(),
+    loadDashboardInvoices(),
   ])
   initialSummaryLoaded.value = true
   if (dashboardStore.error) {
@@ -773,14 +811,14 @@ async function handleDashboardDeleteRecurring() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-4 py-6 sm:px-6 space-y-5">
-    <!-- Cabeçalho Minimalista: Navegador de Mês integrado ao Título + Ação Única -->
-    <header class="flex items-center justify-between gap-2">
-      <div class="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs">
+  <div class="mx-auto max-w-[1480px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8 space-y-4 sm:space-y-5">
+    <!-- Cabeçalho Responsivo: Mês + Botões sem estourar na lateral do celular -->
+    <header class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex w-full items-center justify-between gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs sm:w-auto sm:inline-flex sm:justify-start">
         <Button
           variant="ghost"
           size="icon"
-          class="h-8 w-8 rounded-lg"
+          class="h-8 w-8 rounded-lg shrink-0"
           aria-label="Mês anterior"
           @click="handlePrevMonth"
         >
@@ -789,7 +827,7 @@ async function handleDashboardDeleteRecurring() {
 
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-sm font-bold tracking-tight text-foreground hover:text-primary transition-colors"
+          class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-sm font-bold tracking-tight text-foreground hover:text-primary transition-colors"
           title="Voltar para o mês atual"
           @click="handleCurrentMonth"
         >
@@ -800,7 +838,7 @@ async function handleDashboardDeleteRecurring() {
         <Button
           variant="ghost"
           size="icon"
-          class="h-8 w-8 rounded-lg"
+          class="h-8 w-8 rounded-lg shrink-0"
           aria-label="Próximo mês"
           @click="handleNextMonth"
         >
@@ -808,7 +846,7 @@ async function handleDashboardDeleteRecurring() {
         </Button>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center">
         <Button
           variant="outline"
           size="icon"
@@ -823,15 +861,19 @@ async function handleDashboardDeleteRecurring() {
         <Button
           variant="outline"
           size="sm"
-          class="h-9 gap-1.5 px-3 border-emerald-500/35 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+          class="h-9 w-full sm:w-auto gap-1.5 px-3 border-emerald-500/35 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
           @click="incomeSheetOpen = true"
         >
-          <TrendingUp class="h-4 w-4" />
+          <TrendingUp class="h-4 w-4 shrink-0" />
           <span>Novo ganho</span>
         </Button>
 
-        <Button size="sm" class="h-9 gap-1.5 px-3.5" @click="openAddDrawer('recurring')">
-          <Plus class="h-4 w-4" />
+        <Button
+          size="sm"
+          class="h-9 w-full sm:w-auto gap-1.5 px-3.5"
+          @click="openAddDrawer('recurring')"
+        >
+          <Plus class="h-4 w-4 shrink-0" />
           <span>Nova conta</span>
         </Button>
       </div>
@@ -911,7 +953,9 @@ async function handleDashboardDeleteRecurring() {
             class="group flex flex-col justify-between rounded-xl border border-border bg-background p-3 sm:p-4 text-left transition-colors hover:border-emerald-500/40"
           >
             <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">Renda no mês</span>
+              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">
+                Renda <span class="hidden sm:inline">no mês</span>
+              </span>
               <button
                 type="button"
                 class="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 transition-colors shrink-0"
@@ -1039,28 +1083,31 @@ async function handleDashboardDeleteRecurring() {
         </div>
       </CardContent>
 
-      <!-- Faixa discreta de Patrimônio Guardado (separado por pessoa, sem somar tudo) -->
+      <!-- Faixa discreta de Patrimônio Guardado (alinhada em 1 linha no mobile e na web) -->
       <RouterLink
         v-if="myVaultAccounts.length > 0 || partnerSharedVaultAccounts.length > 0"
         to="/accounts"
-        class="group flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-emerald-500/5 px-4 py-2.5 text-xs transition-colors hover:bg-emerald-500/10 sm:px-5"
+        class="group flex items-center justify-between gap-2 border-t border-border/70 bg-emerald-500/5 px-4 py-2.5 text-xs transition-colors hover:bg-emerald-500/10 sm:px-5"
       >
         <div class="flex items-center gap-2 min-w-0">
           <PiggyBank class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span class="font-medium text-muted-foreground group-hover:text-foreground transition-colors truncate">
-            Seu patrimônio guardado ({{ myVaultAccounts.length }} {{ myVaultAccounts.length === 1 ? 'reserva' : 'reservas' }})
+            <span class="sm:hidden">Guardado ({{ myVaultAccounts.length }})</span>
+            <span class="hidden sm:inline">
+              Seu patrimônio guardado ({{ myVaultAccounts.length }} {{ myVaultAccounts.length === 1 ? 'reserva' : 'reservas' }})
+            </span>
           </span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 shrink-0">
+        <div class="flex items-center gap-2 sm:gap-3 shrink-0">
           <strong class="font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
             {{ formatCurrency(mySavedBalance) }}
           </strong>
           <span
             v-if="partnerSharedVaultAccounts.length > 0"
-            class="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums"
+            class="hidden sm:inline-flex rounded-md border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums"
           >
-            {{ partnerShortName }}: <strong class="text-foreground">{{ formatCurrency(partnerSharedSavedBalance) }}</strong>
+            {{ partnerShortName }}: <strong class="text-foreground ml-1">{{ formatCurrency(partnerSharedSavedBalance) }}</strong>
           </span>
           <ChevronRight class="h-3.5 w-3.5 text-muted-foreground group-hover:translate-x-0.5 group-hover:text-emerald-600 transition-all" />
         </div>
@@ -1233,16 +1280,15 @@ async function handleDashboardDeleteRecurring() {
       <!-- Direita: Quando em Individual mostra barra de progresso enxuta; quando em Casal mostra placar do casal -->
       <div
         v-if="scopeFilter === 'individual' && filteredTotalCount > 0"
-        class="flex items-center gap-3 text-xs text-muted-foreground"
+        class="flex items-center gap-2 sm:gap-3 text-xs text-muted-foreground"
       >
-        <span>
-          <strong class="text-foreground">{{ filteredPaidItems.length }}</strong> de
-          <strong class="text-foreground">{{ filteredTotalCount }}</strong> quitadas
+        <span class="whitespace-nowrap">
+          <strong class="text-foreground">{{ filteredPaidItems.length }}</strong>/<strong class="text-foreground sm:hidden">{{ filteredTotalCount }}</strong><span class="hidden sm:inline"> de <strong class="text-foreground">{{ filteredTotalCount }}</strong> quitadas</span>
           ({{ filteredProgressPercent }}%)
         </span>
         <Progress
           :model-value="filteredProgressPercent"
-          class="h-2 w-24 sm:w-32"
+          class="h-2 w-16 sm:w-32"
           indicator-class="bg-emerald-600 dark:bg-emerald-500"
         />
       </div>
@@ -1264,8 +1310,11 @@ async function handleDashboardDeleteRecurring() {
       </div>
     </div>
 
-    <!-- 3. DUAS COLUNAS: FALTA PAGAR vs JÁ PAGUEI -->
-    <section class="grid grid-cols-1 gap-5 md:grid-cols-2">
+    <!-- 3. GRADE PRINCIPAL WEB: FALTA PAGAR | JÁ PAGUEI | INSIGHTS DAS FATURAS -->
+    <section
+      class="grid grid-cols-1 gap-5 md:grid-cols-2"
+      :class="hasScopedInvoiceInsights ? 'min-[1440px]:grid-cols-3' : ''"
+    >
       <!-- COLUNA 1: FALTA PAGAR -->
       <Card class="flex flex-col">
         <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
@@ -1319,18 +1368,19 @@ async function handleDashboardDeleteRecurring() {
             <li
               v-for="item in filteredPendingItems"
               :key="item.id"
-              class="group flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-muted/40 transition-colors"
+              class="group flex items-start justify-between gap-3 px-4 py-3.5 sm:items-center sm:px-5 hover:bg-muted/40 transition-colors"
               :class="item.kind === 'savings' ? 'bg-primary/5' : ''"
             >
-              <div class="flex min-w-0 items-center gap-2.5">
-                <PiggyBank v-if="item.kind === 'savings'" class="h-4 w-4 shrink-0 text-primary" />
-                <CreditCard v-else-if="item.kind === 'invoice'" class="h-4 w-4 shrink-0 text-muted-foreground" />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <TruncatedText
-                      :text="item.title"
-                      class="text-sm font-medium text-foreground"
-                    />
+              <div class="flex min-w-0 flex-1 items-start gap-2.5 overflow-hidden sm:items-center">
+                <PiggyBank v-if="item.kind === 'savings'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-primary" />
+                <CreditCard v-else-if="item.kind === 'invoice'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-muted-foreground" />
+                <div class="min-w-0 flex-1 overflow-hidden">
+                  <TruncatedText
+                    :text="item.title"
+                    class="text-sm font-medium text-foreground"
+                  />
+
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5">
                     <Badge
                       v-if="scopeFilter === 'individual' && item.isShared"
                       variant="outline"
@@ -1346,17 +1396,16 @@ async function handleDashboardDeleteRecurring() {
                     >
                       {{ item.statusLabel }}
                     </Badge>
+                    <TruncatedText
+                      v-if="pendingSecondaryText(item)"
+                      :text="pendingSecondaryText(item)"
+                      class="text-[11px] text-muted-foreground"
+                    />
                   </div>
-
-                  <TruncatedText
-                    v-if="pendingSecondaryText(item)"
-                    :text="pendingSecondaryText(item)"
-                    class="mt-0.5 text-[11px] text-muted-foreground"
-                  />
                 </div>
               </div>
 
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-2">
                 <button
                   type="button"
                   class="group/price inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-sm font-semibold tabular-nums text-foreground transition-colors hover:bg-muted hover:text-primary"
@@ -1367,27 +1416,29 @@ async function handleDashboardDeleteRecurring() {
                   <Pencil class="h-3 w-3 text-muted-foreground opacity-50 group-hover/price:opacity-100 group-hover/price:text-primary" />
                 </button>
 
-                <Button
-                  v-if="item.canMarkPaid"
-                  variant="outline"
-                  size="xs"
-                  class="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
-                  :disabled="dashboardStore.isActionLoading(item.id)"
-                  @click="handleMarkPaid(item)"
-                >
-                  <Check class="h-3.5 w-3.5" />
-                  <span>{{ item.kind === 'savings' ? 'Guardar' : 'Pagar' }}</span>
-                </Button>
+                <div class="flex items-center gap-1">
+                  <Button
+                    v-if="item.canMarkPaid"
+                    variant="outline"
+                    size="xs"
+                    class="border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+                    :disabled="dashboardStore.isActionLoading(item.id)"
+                    @click="handleMarkPaid(item)"
+                  >
+                    <Check class="h-3.5 w-3.5" />
+                    <span>{{ item.kind === 'savings' ? 'Guardar' : 'Pagar' }}</span>
+                  </Button>
 
-                <button
-                  v-if="(item.kind === 'recurring' || item.kind === 'transaction' || item.kind === 'invoice') && isAddedByMe(item)"
-                  type="button"
-                  class="hidden group-hover:inline-flex p-1 text-muted-foreground hover:text-red-500 transition-colors"
-                  :title="item.kind === 'recurring' ? 'Pausar ou excluir conta fixa' : 'Excluir conta'"
-                  @click="handleRemovePending(item)"
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    v-if="(item.kind === 'recurring' || item.kind === 'transaction' || item.kind === 'invoice') && isAddedByMe(item)"
+                    type="button"
+                    class="hidden sm:group-hover:inline-flex p-1 text-muted-foreground hover:text-red-500 transition-colors"
+                    :title="item.kind === 'recurring' ? 'Pausar ou excluir conta fixa' : 'Excluir conta'"
+                    @click="handleRemovePending(item)"
+                  >
+                    <Trash2 class="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             </li>
           </ul>
@@ -1451,18 +1502,19 @@ async function handleDashboardDeleteRecurring() {
             <li
               v-for="item in filteredPaidItems"
               :key="item.id"
-              class="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-muted/40 transition-colors"
+              class="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 hover:bg-muted/40 transition-colors"
               :class="item.kind === 'savings' ? 'bg-primary/5' : ''"
             >
-              <div class="flex min-w-0 items-center gap-2.5">
-                <PiggyBank v-if="item.kind === 'savings'" class="h-4 w-4 shrink-0 text-primary" />
-                <CheckCircle2 v-else class="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <TruncatedText
-                      :text="item.title"
-                      class="text-sm font-medium text-foreground"
-                    />
+              <div class="flex min-w-0 flex-1 items-start gap-2.5 overflow-hidden sm:items-center">
+                <PiggyBank v-if="item.kind === 'savings'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-primary" />
+                <CheckCircle2 v-else class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div class="min-w-0 flex-1 overflow-hidden">
+                  <TruncatedText
+                    :text="item.title"
+                    class="text-sm font-medium text-foreground"
+                  />
+
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5">
                     <Badge
                       v-if="item.kind === 'savings'"
                       variant="outline"
@@ -1485,17 +1537,16 @@ async function handleDashboardDeleteRecurring() {
                       <Users class="h-2.5 w-2.5 text-primary" />
                       Casal
                     </Badge>
+                    <TruncatedText
+                      v-if="paidSecondaryText(item)"
+                      :text="paidSecondaryText(item)"
+                      class="text-[11px] text-muted-foreground"
+                    />
                   </div>
-
-                  <TruncatedText
-                    v-if="paidSecondaryText(item)"
-                    :text="paidSecondaryText(item)"
-                    class="mt-0.5 text-[11px] text-muted-foreground"
-                  />
                 </div>
               </div>
 
-              <div class="flex shrink-0 items-center gap-2.5">
+              <div class="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <button
                   type="button"
                   class="group/price inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -1503,7 +1554,7 @@ async function handleDashboardDeleteRecurring() {
                   @click="openItemDrawer(item, 'edit')"
                 >
                   <span>{{ formatCurrency(item.amount) }}</span>
-                  <Pencil class="h-3 w-3 opacity-0 group-hover/price:opacity-100" />
+                  <Pencil class="hidden sm:inline h-3 w-3 opacity-0 group-hover/price:opacity-100" />
                 </button>
 
                 <Button
@@ -1522,6 +1573,16 @@ async function handleDashboardDeleteRecurring() {
           </ul>
         </CardContent>
       </Card>
+
+      <!-- COLUNA 3 (NA WEB AMPLA) / LINHA ABAIXO (EM TELAS MÉDIAS): INSIGHTS DAS FATURAS -->
+      <DashboardInvoiceInsights
+        v-if="hasScopedInvoiceInsights"
+        class="md:col-span-2 min-[1440px]:col-span-1"
+        :invoices="dashboardInvoices"
+        :reference-month="referenceMonth"
+        :scope-filter="scopeFilter"
+        :current-user-id="authStore.currentUserId"
+      />
     </section>
 
     <!-- ============================================================ -->

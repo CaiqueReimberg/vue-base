@@ -10,19 +10,13 @@ import { useToastStore } from '@/stores/toast/toast.store'
 import {
   ArrowLeft,
   ChevronRight,
-  ClipboardCheck,
   Eye,
   EyeOff,
-  FileSpreadsheet,
   HeartHandshake,
   Home,
-  LayoutDashboard,
   Menu,
   Moon,
-  PiggyBank,
-  Scale,
   Sun,
-  UserCircle,
 } from 'lucide-vue-next'
 
 const config = useRuntimeConfig()
@@ -37,29 +31,7 @@ const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const toastStore = useToastStore()
 const { isDark, hideValues } = storeToRefs(themeStore)
-const { invoiceAnalysisEnabled, isPremium, featureFlags } = storeToRefs(authStore)
-
-const mobileBottomTabs = computed(() => {
-  if (!isPremium.value) {
-    return [{ to: '/profile', label: 'Meu Perfil', icon: UserCircle, exact: false }]
-  }
-  const tabs: Array<{ to: string; label: string; icon: any; exact?: boolean }> = [
-    { to: '/', label: 'Início', icon: LayoutDashboard, exact: true },
-  ]
-  if (featureFlags.value.accounts !== false) {
-    tabs.push({ to: '/accounts', label: 'CDBs', icon: PiggyBank })
-  }
-  if (invoiceAnalysisEnabled.value) {
-    tabs.push({ to: '/invoices', label: 'Faturas', icon: FileSpreadsheet })
-  }
-  if (featureFlags.value.monthly_control !== false) {
-    tabs.push({ to: '/monthly-control', label: 'Fixas', icon: ClipboardCheck })
-  }
-  if (featureFlags.value.debts !== false && tabs.length < 4) {
-    tabs.push({ to: '/debts', label: 'Parcelas', icon: Scale })
-  }
-  return tabs
-})
+const { isPremium } = storeToRefs(authStore)
 
 function checkRouteModuleAccess(path: string) {
   if (!authStore.profileLoaded) return
@@ -208,22 +180,32 @@ function handleGoBack() {
     />
 
     <div class="dashboard-shell__main">
-      <!-- Barra Mobile estilo App Nativo -->
+      <!-- Barra Superior Fixa no Mobile: Menu à esquerda · DuoPact centralizado · Ações à direita -->
       <header class="mobile-bar">
-        <button
-          type="button"
-          class="flex items-center gap-2.5 rounded-lg py-1 pr-2 text-left transition-opacity active:opacity-75"
-          aria-label="Abrir menu lateral"
-          title="Abrir menu"
-          @click="mobileOpen = !mobileOpen"
+        <div class="flex items-center justify-start">
+          <button
+            type="button"
+            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground shadow-2xs transition-colors active:bg-accent"
+            aria-label="Abrir menu lateral"
+            title="Abrir menu"
+            @click="mobileOpen = !mobileOpen"
+          >
+            <Menu class="h-4 w-4 text-primary" />
+            <span>Menu</span>
+          </button>
+        </div>
+
+        <RouterLink
+          to="/"
+          class="flex items-center justify-center gap-2 rounded-lg py-1 px-2 transition-opacity active:opacity-75"
         >
           <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
             <HeartHandshake class="h-3.5 w-3.5" />
           </div>
           <span class="mobile-bar__title">DuoPact</span>
-        </button>
+        </RouterLink>
 
-        <div class="flex items-center gap-1">
+        <div class="flex items-center justify-end gap-0.5">
           <button
             v-if="isPremium"
             type="button"
@@ -251,7 +233,7 @@ function handleGoBack() {
       <!-- Top Bar com Botão Voltar + Breadcrumb + Olhinho em todas as páginas internas -->
       <div
         v-if="!isHome && isPremium"
-        class="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+        class="md:sticky md:top-0 z-20 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
       >
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
           <div class="flex items-center gap-3 min-w-0">
@@ -315,39 +297,6 @@ function handleGoBack() {
         <span class="mx-1.5">•</span>
         <span class="font-mono font-medium">v{{ appVersion }}</span>
       </footer>
-
-      <!-- Barra de Navegação Inferior Fixa no Mobile (App Bottom Nav) -->
-      <nav class="mobile-bottom-nav" aria-label="Navegação rápida mobile">
-        <RouterLink
-          v-for="tab in mobileBottomTabs"
-          :key="tab.to"
-          v-slot="{ href, navigate, isActive, isExactActive }"
-          :to="tab.to"
-          custom
-        >
-          <a
-            :href="href"
-            class="mobile-bottom-nav__item"
-            :class="{
-              'mobile-bottom-nav__item--active': tab.exact ? isExactActive : isActive,
-            }"
-            @click.prevent="navigate()"
-          >
-            <component :is="tab.icon" class="h-5 w-5" />
-            <span>{{ tab.label }}</span>
-          </a>
-        </RouterLink>
-
-        <button
-          type="button"
-          class="mobile-bottom-nav__item"
-          :class="{ 'mobile-bottom-nav__item--active': mobileOpen }"
-          @click="mobileOpen = !mobileOpen"
-        >
-          <Menu class="h-5 w-5" />
-          <span>Menu</span>
-        </button>
-      </nav>
     </div>
   </div>
 </template>
@@ -422,65 +371,25 @@ function handleGoBack() {
   min-width: 0;
 }
 
-.mobile-bottom-nav {
-  display: none;
-}
-
 @media (max-width: 767px) {
   .dashboard-shell__backdrop {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: rgba(0, 0, 0, 0.35);
+    background: rgba(0, 0, 0, 0.45);
   }
 
   .mobile-bar {
-    display: flex;
-  }
-
-  .dashboard-footer {
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  .mobile-bottom-nav {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-around;
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 35;
-    height: calc(3.85rem + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    border-top: 1px solid hsl(var(--border));
+    position: sticky;
+    top: 0;
+    z-index: 30;
     background: hsl(var(--card) / 0.94);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-  }
-
-  .mobile-bottom-nav__item {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.2rem;
-    height: 100%;
-    border: none;
-    background: transparent;
-    color: hsl(var(--muted-foreground));
-    font-size: 0.68rem;
-    font-weight: 500;
-    text-decoration: none;
-    cursor: pointer;
-    transition: color 0.15s ease;
-  }
-
-  .mobile-bottom-nav__item--active {
-    color: hsl(var(--primary));
-    font-weight: 700;
   }
 }
 </style>
