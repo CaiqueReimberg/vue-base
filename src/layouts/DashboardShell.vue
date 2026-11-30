@@ -63,7 +63,7 @@ const mobileBottomTabs = computed(() => {
 
 function checkRouteModuleAccess(path: string) {
   if (!authStore.profileLoaded) return
-  if (!authStore.isPremium && path !== '/profile') {
+  if (!authStore.isPremium && path !== '/profile' && !path.startsWith('/suggestions')) {
     router.replace('/profile')
     return
   }
@@ -86,6 +86,9 @@ function checkRouteModuleAccess(path: string) {
   } else if (path.startsWith('/notifications') && !authStore.telegramRemindersEnabled) {
     toastStore.error('O módulo de Avisos no Telegram não está habilitado para sua conta.')
     router.replace('/')
+  } else if (path.startsWith('/suggestions') && flags.suggestions === false) {
+    toastStore.error('O mural de Sugestões está bloqueado no momento.')
+    router.replace(authStore.isPremium ? '/' : '/profile')
   }
 }
 
@@ -135,6 +138,8 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
     items.push({ label: 'Agenda de Vencimentos' })
   } else if (path.startsWith('/notifications')) {
     items.push({ label: 'Avisos no Telegram' })
+  } else if (path.startsWith('/suggestions')) {
+    items.push({ label: 'Sugestões & Ideias' })
   } else if (path.startsWith('/history')) {
     items.push({ label: 'Histórico' })
   } else if (path.startsWith('/goals')) {

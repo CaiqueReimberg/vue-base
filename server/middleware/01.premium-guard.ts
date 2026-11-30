@@ -6,13 +6,15 @@ export default defineEventHandler(async (event) => {
 
   const pathname = event.path.split('?')[0].replace(/\/+$/, '')
 
-  // Rotas públicas, webhook externo, cronjobs, próprio perfil e administração (que já valida assertAdminUser)
+  // Rotas públicas, webhook externo, cronjobs, próprio perfil, mural de sugestões e administração
   if (
     pathname === '/api/health' ||
     pathname.startsWith('/api/auth/') ||
     pathname === '/api/telegram/webhook' ||
     pathname.startsWith('/api/cron/') ||
     pathname === '/api/users/me' ||
+    pathname === '/api/suggestions' ||
+    pathname.startsWith('/api/suggestions/') ||
     pathname.startsWith('/api/admin/')
   ) {
     return

@@ -263,6 +263,26 @@ function createSqliteDb() {
       error_message TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS suggestions (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'feature',
+      status TEXT NOT NULL DEFAULT 'open',
+      admin_note TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS suggestion_votes (
+      id TEXT PRIMARY KEY,
+      suggestion_id TEXT NOT NULL REFERENCES suggestions(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      UNIQUE(suggestion_id, user_id)
+    );
   `)
 
   const userCols = (sqlite.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map(

@@ -370,12 +370,55 @@ function parseMoneyString(raw: string): number | null {
 function parsePositiveMoney(str: string): number {
   const only = str.replace(/[^\d.,]/g, '')
   if (!only) return NaN
-  if (only.includes(',')) {
-    // Formato BR: 1.250,50 -> 1250.50
-    const normalized = only.replace(/\./g, '').replace(',', '.')
-    return Number(normalized)
+
+  const lastComma = only.lastIndexOf(',')
+  const lastDot = only.lastIndexOf('.')
+
+  // Possui vírgula e ponto: o último separador define os centavos (BR 1.250,50 vs US 1,250.50)
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) {
+      return Number(only.replace(/\./g, '').replace(',', '.'))
+    }
+    return Number(only.replace(/,/g, ''))
   }
+
+  if (lastComma !== -1) {
+    return Number(only.replace(/,/g, '.'))
+  }
+
   return Number(only)
+}
+
+/**
+ * Faz o split de uma linha CSV respeitando campos entre aspas (RFC 4180),
+ * evitando que valores como "69,90" sejam quebrados na vírgula e percam os centavos.
+ */
+function splitCsvLine(line: string, sep: string): string[] {
+  const result: string[] = []
+  let current = ''
+  let inQuotes = false
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"'
+        i += 1
+      } else {
+        inQuotes = !inQuotes
+      }
+      continue
+    }
+    if (ch === sep && !inQuotes) {
+      result.push(current.trim())
+      current = ''
+      continue
+    }
+    current += ch
+  }
+
+  result.push(current.trim())
+  return result.map((col) => col.replace(/^'|'$/g, '').trim())
 }
 
 function isPaymentOrCreditDescription(desc: string): boolean {
@@ -485,13 +528,14 @@ export function parseOfxText(rawText: string): ParsedInvoiceItem[] {
  * 3. Texto colado direto do PDF ou App (ex: "05/11 IFOOD *PIZZA R$ 68,90")
  */
 export function parseInvoiceText(rawText: string): ParsedInvoiceItem[] {
-  if (/<STMTTRN>/i.test(rawText) || /<OFX>/i.test(rawText)) {
-    return parseOfxText(rawText)
+  const cleanRaw = rawText.replace(/^\uFEFF/, '')
+  if (/<STMTTRN>/i.test(cleanRaw) || /<OFX>/i.test(cleanRaw)) {
+    return parseOfxText(cleanRaw)
   }
 
-  const lines = rawText
+  const lines = cleanRaw
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.replace(/^\uFEFF/, '').trim())
     .filter(Boolean)
 
   const items: ParsedInvoiceItem[] = []
@@ -502,6 +546,7 @@ export function parseInvoiceText(rawText: string): ParsedInvoiceItem[] {
   let csvInstIndex = -1
   let csvDateIndex = 0
   let csvAmountIndex = -1
+  let csvHeaderColsCount = 0
 
   for (const line of lines) {
     idx += 1
@@ -511,9 +556,8 @@ export function parseInvoiceText(rawText: string): ParsedInvoiceItem[] {
       /^(date|data|vencimento|lan[cç]amento)/i.test(line.replace(/["']/g, ''))
     ) {
       const headerSep = line.includes(';') ? ';' : ','
-      const headers = line
-        .split(headerSep)
-        .map((h) => h.replace(/^["']|["']$/g, '').trim().toLowerCase())
+      const headers = splitCsvLine(line, headerSep).map((h) => h.toLowerCase())
+      csvHeaderColsCount = headers.length
 
       csvDateIndex = headers.findIndex((h) => h.includes('data') || h === 'date')
       if (csvDateIndex < 0) csvDateIndex = 0
@@ -543,9 +587,22 @@ export function parseInvoiceText(rawText: string): ParsedInvoiceItem[] {
     }
 
     // 1. Tenta formato CSV (separado por ; ou , com pelo menos 3 colunas)
-    if (line.includes(';') || (line.split(',').length >= 3 && /^\d{4}-\d{2}-\d{2}|^"?\d{2}\/\d{2}/.test(line))) {
+    if (line.includes(';') || (line.includes(',') && /^\s*"?(?:\d{4}-\d{2}-\d{2}|\d{2}\/\d{2})/.test(line))) {
       const sep = line.includes(';') ? ';' : ','
-      const cols = line.split(sep).map((c) => c.replace(/^["']|["']$/g, '').trim())
+      const cols = splitCsvLine(line, sep)
+
+      // Caso raro de CSV separado por vírgula sem aspas no valor decimal (ex: 2026-11-24,Apple,69,90)
+      if (
+        sep === ',' &&
+        csvHeaderColsCount >= 3 &&
+        cols.length === csvHeaderColsCount + 1 &&
+        csvAmountIndex === csvHeaderColsCount - 1 &&
+        /^-?\d+(?:\.\d{3})*$/.test(cols[csvAmountIndex]) &&
+        /^\d{2}$/.test(cols[csvAmountIndex + 1])
+      ) {
+        cols[csvAmountIndex] = `${cols[csvAmountIndex]},${cols[csvAmountIndex + 1]}`
+        cols.pop()
+      }
 
       if (cols.length >= 3) {
         const dateCol = cols[csvDateIndex >= 0 && csvDateIndex < cols.length ? csvDateIndex : 0]

@@ -17,6 +17,7 @@ import {
   FileSpreadsheet,
   HeartHandshake,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   Moon,
   PiggyBank,
@@ -61,6 +62,7 @@ interface NavItem {
   moduleKey: string | null
   requireInvoiceFlag: boolean
   requireTelegramFlag?: boolean
+  allowNonPremium?: boolean
   requireAdmin: boolean
 }
 
@@ -101,6 +103,13 @@ const rawNavGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'feedback',
+    title: 'Comunidade',
+    items: [
+      { to: '/suggestions', label: 'Sugestões & Ideias', icon: Lightbulb, exact: false, moduleKey: 'suggestions', requireInvoiceFlag: false, allowNonPremium: true, requireAdmin: false },
+    ],
+  },
+  {
     id: 'admin',
     title: 'Administração',
     items: [
@@ -115,7 +124,7 @@ const navGroups = computed(() =>
       ...group,
       items: group.items.filter((item) => {
         if (item.requireAdmin) return isAdmin.value
-        if (!isPremium.value) return false
+        if (!isPremium.value && !item.allowNonPremium) return false
         if (item.moduleKey && featureFlags.value[item.moduleKey] === false) return false
         if (item.requireInvoiceFlag && !invoiceAnalysisEnabled.value) return false
         if (item.requireTelegramFlag && !telegramRemindersEnabled.value) return false

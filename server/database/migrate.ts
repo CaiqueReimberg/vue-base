@@ -516,6 +516,49 @@ const MIGRATIONS: MigrationStep[] = [
             description = EXCLUDED.description;
     `,
   },
+  {
+    id: '0017_add_suggestions',
+    description: 'Adiciona mural de sugestoes, votos de apoio e resposta oficial da administracao',
+    up: (s) => `
+      CREATE TABLE IF NOT EXISTS "${s}".suggestions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'feature',
+        status TEXT NOT NULL DEFAULT 'open',
+        admin_note TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_suggestions_created
+        ON "${s}".suggestions(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS "${s}".suggestion_votes (
+        id TEXT PRIMARY KEY,
+        suggestion_id TEXT NOT NULL REFERENCES "${s}".suggestions(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        UNIQUE(suggestion_id, user_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_suggestion_votes_suggestion
+        ON "${s}".suggestion_votes(suggestion_id);
+
+      INSERT INTO "${s}".feature_flags (key, label, description, enabled, updated_at)
+      VALUES (
+        'suggestions',
+        'Sugestões & Ideias',
+        'Mural colaborativo para usuários enviarem ideias, votarem e acompanharem entregas',
+        TRUE,
+        NOW()::text
+      )
+      ON CONFLICT (key) DO UPDATE
+        SET label = EXCLUDED.label,
+            description = EXCLUDED.description;
+    `,
+  },
 ]
 
 export const LAST_MIGRATION_ID = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? ''

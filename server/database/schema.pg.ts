@@ -315,3 +315,28 @@ export const telegramNotificationLogs = dualpactSchema.table('telegram_notificat
   errorMessage: text('error_message'),
   createdAt: text('created_at').notNull(),
 })
+
+export const suggestions = dualpactSchema.table('suggestions', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull().default('feature'), // 'feature' | 'improvement' | 'ui' | 'bug'
+  status: text('status').notNull().default('open'), // 'open' | 'under_review' | 'planned' | 'done' | 'declined'
+  adminNote: text('admin_note'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const suggestionVotes = dualpactSchema.table('suggestion_votes', {
+  id: text('id').primaryKey(),
+  suggestionId: text('suggestion_id')
+    .notNull()
+    .references(() => suggestions.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+})

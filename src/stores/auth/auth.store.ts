@@ -80,6 +80,7 @@ export const useAuthStore = defineStore('auth', {
           cards: true,
           agenda: true,
           telegram: true,
+          suggestions: true,
         }
       )
     },

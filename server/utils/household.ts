@@ -51,6 +51,12 @@ export const DEFAULT_FEATURE_FLAGS: Array<{
     description: 'Sessão de vínculo com Bot do Telegram e alertas diários de vencimento',
     enabled: true,
   },
+  {
+    key: 'suggestions',
+    label: 'Sugestões & Ideias',
+    description: 'Mural colaborativo para usuários enviarem ideias, votarem e acompanharem entregas',
+    enabled: true,
+  },
 ]
 
 export async function getSystemFeatureFlagsMap(): Promise<Record<string, boolean>> {

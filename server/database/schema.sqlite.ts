@@ -311,3 +311,28 @@ export const telegramNotificationLogs = sqliteTable('telegram_notification_logs'
   errorMessage: text('error_message'),
   createdAt: text('created_at').notNull(),
 })
+
+export const suggestions = sqliteTable('suggestions', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  category: text('category').notNull().default('feature'),
+  status: text('status').notNull().default('open'),
+  adminNote: text('admin_note'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const suggestionVotes = sqliteTable('suggestion_votes', {
+  id: text('id').primaryKey(),
+  suggestionId: text('suggestion_id')
+    .notNull()
+    .references(() => suggestions.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+})

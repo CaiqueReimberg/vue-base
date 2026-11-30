@@ -27,3 +27,5 @@ export const cardMonthlyInvoices = active.cardMonthlyInvoices
 export const incomeEntries = active.incomeEntries
 export const featureFlags = active.featureFlags
 export const telegramNotificationLogs = active.telegramNotificationLogs
+export const suggestions = active.suggestions
+export const suggestionVotes = active.suggestionVotes

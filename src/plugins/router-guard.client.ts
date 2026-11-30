@@ -33,8 +33,8 @@ export default defineNuxtPlugin(() => {
       await authStore.fetchProfile()
     }
 
-    // Usuários sem Premium (e que não são Admin) só podem acessar o próprio perfil
-    if (!authStore.isPremium && to.path !== '/profile') {
+    // Usuários sem Premium (e que não são Admin) só podem acessar o próprio perfil ou o mural de sugestões
+    if (!authStore.isPremium && to.path !== '/profile' && !to.path.startsWith('/suggestions')) {
       return '/profile'
     }
 

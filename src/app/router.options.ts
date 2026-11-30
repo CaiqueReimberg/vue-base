@@ -64,6 +64,11 @@ export default <RouterConfig>{
           component: () => import('@/views/TelegramNotificationsView.vue'),
         },
         {
+          path: 'suggestions',
+          name: 'suggestions',
+          component: () => import('@/views/SuggestionsView.vue'),
+        },
+        {
           path: 'expenses',
           name: 'expenses',
           component: () => import('@/views/ExpensesView.vue'),
