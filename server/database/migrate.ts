@@ -559,6 +559,194 @@ const MIGRATIONS: MigrationStep[] = [
             description = EXCLUDED.description;
     `,
   },
+  {
+    id: '0018_add_contexts_and_shopping_list',
+    description: 'Adiciona modo admin_only em feature_flags, preferencia hidden_modules_json em users e modulo Lista de Compras',
+    up: (s) => `
+      ALTER TABLE "${s}".feature_flags
+        ADD COLUMN IF NOT EXISTS admin_only BOOLEAN NOT NULL DEFAULT FALSE;
+
+      ALTER TABLE "${s}".users
+        ADD COLUMN IF NOT EXISTS hidden_modules_json TEXT NOT NULL DEFAULT '[]';
+
+      CREATE TABLE IF NOT EXISTS "${s}".shopping_items (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'mercearia',
+        quantity TEXT,
+        estimated_price DOUBLE PRECISION,
+        checked BOOLEAN NOT NULL DEFAULT FALSE,
+        checked_at TEXT,
+        is_shared BOOLEAN NOT NULL DEFAULT TRUE,
+        notes TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_shopping_items_user_checked
+        ON "${s}".shopping_items(user_id, checked);
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_shopping_items_family
+        ON "${s}".shopping_items(family_id);
+
+      CREATE TABLE IF NOT EXISTS "${s}".shopping_frequent_items (
+        id TEXT PRIMARY KEY,
+        normalized_name TEXT NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'mercearia',
+        default_quantity TEXT,
+        times_added INTEGER NOT NULL DEFAULT 1,
+        last_added_at TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        UNIQUE(user_id, normalized_name)
+      );
+
+      INSERT INTO "${s}".feature_flags (key, label, description, enabled, admin_only, updated_at)
+      VALUES (
+        'shopping_list',
+        'Lista de Compras (Casa)',
+        'Lista de mercado inteligente por setor no contexto Casa e Rotina',
+        TRUE,
+        TRUE,
+        NOW()::text
+      )
+      ON CONFLICT (key) DO UPDATE
+        SET label = EXCLUDED.label,
+            description = EXCLUDED.description;
+    `,
+  },
+  {
+    id: '0019_add_home_modules_chores_meals_vehicles',
+    description: 'Adiciona modulos Afazeres da Casa, Cardapio da Semana e Historico do Carro no contexto Casa e Rotina',
+    up: (s) => `
+      CREATE TABLE IF NOT EXISTS "${s}".household_chores (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'geral',
+        frequency TEXT NOT NULL DEFAULT 'weekly',
+        next_due_date TEXT NOT NULL,
+        assigned_user_id TEXT REFERENCES "${s}".users(id) ON DELETE SET NULL,
+        auto_rotate BOOLEAN NOT NULL DEFAULT FALSE,
+        is_shared BOOLEAN NOT NULL DEFAULT TRUE,
+        completed BOOLEAN NOT NULL DEFAULT FALSE,
+        last_completed_at TEXT,
+        last_completed_by_user_id TEXT REFERENCES "${s}".users(id) ON DELETE SET NULL,
+        completed_count INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_household_chores_due
+        ON "${s}".household_chores(next_due_date);
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_household_chores_family
+        ON "${s}".household_chores(family_id);
+
+      CREATE TABLE IF NOT EXISTS "${s}".chore_completions (
+        id TEXT PRIMARY KEY,
+        chore_id TEXT NOT NULL REFERENCES "${s}".household_chores(id) ON DELETE CASCADE,
+        completed_by_user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        completed_date TEXT NOT NULL,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_chore_completions_date
+        ON "${s}".chore_completions(completed_date);
+
+      CREATE TABLE IF NOT EXISTS "${s}".meal_plan_entries (
+        id TEXT PRIMARY KEY,
+        week_start TEXT NOT NULL,
+        day_of_week INTEGER NOT NULL,
+        slot TEXT NOT NULL DEFAULT 'dinner',
+        title TEXT NOT NULL,
+        ingredients TEXT,
+        cook_user_id TEXT REFERENCES "${s}".users(id) ON DELETE SET NULL,
+        is_shared BOOLEAN NOT NULL DEFAULT TRUE,
+        notes TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_meal_plan_entries_week
+        ON "${s}".meal_plan_entries(week_start);
+
+      CREATE TABLE IF NOT EXISTS "${s}".vehicles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        brand_model TEXT,
+        plate TEXT,
+        year INTEGER,
+        fuel_type TEXT NOT NULL DEFAULT 'flex',
+        current_km INTEGER NOT NULL DEFAULT 0,
+        is_shared BOOLEAN NOT NULL DEFAULT TRUE,
+        notes TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        family_id TEXT REFERENCES "${s}".families(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS "${s}".vehicle_records (
+        id TEXT PRIMARY KEY,
+        vehicle_id TEXT NOT NULL REFERENCES "${s}".vehicles(id) ON DELETE CASCADE,
+        type TEXT NOT NULL DEFAULT 'manutencao',
+        title TEXT NOT NULL,
+        service_date TEXT NOT NULL,
+        km_at_service INTEGER,
+        cost DOUBLE PRECISION,
+        next_due_date TEXT,
+        next_due_km INTEGER,
+        shop_name TEXT,
+        notes TEXT,
+        expense_transaction_id TEXT,
+        user_id TEXT NOT NULL REFERENCES "${s}".users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_${s}_vehicle_records_vehicle
+        ON "${s}".vehicle_records(vehicle_id, service_date DESC);
+
+      INSERT INTO "${s}".feature_flags (key, label, description, enabled, admin_only, updated_at)
+      VALUES
+        (
+          'chores',
+          'Afazeres da Casa',
+          'Tarefas domésticas, divisão justa e rodízio automático do casal',
+          TRUE,
+          TRUE,
+          NOW()::text
+        ),
+        (
+          'meal_plan',
+          'Cardápio da Semana',
+          'Planejamento semanal de refeições integrado à Lista de Compras',
+          TRUE,
+          TRUE,
+          NOW()::text
+        ),
+        (
+          'vehicles',
+          'Histórico do Carro',
+          'Garagem, revisões por KM ou data, documentos e gastos do veículo',
+          TRUE,
+          TRUE,
+          NOW()::text
+        )
+      ON CONFLICT (key) DO UPDATE
+        SET label = EXCLUDED.label,
+            description = EXCLUDED.description;
+    `,
+  },
 ]
 
 export const LAST_MIGRATION_ID = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? ''

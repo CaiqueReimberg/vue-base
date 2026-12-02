@@ -27,7 +27,7 @@ function formatAuthorDisplayName(u: { name: string | null; email: string } | und
 }
 
 export async function listSuggestionsForViewer(viewerUserId: string) {
-  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões')
+  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões', viewerUserId)
   const viewer = await getUserOrThrow(viewerUserId)
   const viewerIsAdmin = Boolean(viewer.isAdmin)
 
@@ -156,7 +156,7 @@ export async function createSuggestion(
     category?: string
   },
 ) {
-  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões')
+  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões', userId)
   const user = await getUserOrThrow(userId)
 
   const title = (payload.title || '').trim()
@@ -211,7 +211,7 @@ export async function createSuggestion(
 }
 
 export async function toggleSuggestionVote(userId: string, suggestionId: string) {
-  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões')
+  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões', userId)
 
   const [existingSuggestion] = await db
     .select({ id: suggestions.id })
@@ -268,7 +268,7 @@ export async function updateSuggestion(
     adminNote?: string | null
   },
 ) {
-  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões')
+  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões', userId)
   const viewer = await getUserOrThrow(userId)
   const isAdmin = Boolean(viewer.isAdmin)
 
@@ -349,7 +349,7 @@ export async function updateSuggestion(
 }
 
 export async function deleteSuggestion(userId: string, suggestionId: string) {
-  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões')
+  await assertFeatureFlagEnabled('suggestions', 'O mural de Sugestões', userId)
   const viewer = await getUserOrThrow(userId)
 
   const [current] = await db

@@ -61,6 +61,30 @@ function checkRouteModuleAccess(path: string) {
   } else if (path.startsWith('/suggestions') && flags.suggestions === false) {
     toastStore.error('O mural de Sugestões está bloqueado no momento.')
     router.replace(authStore.isPremium ? '/' : '/profile')
+  } else if (
+    path.startsWith('/shopping') &&
+    (flags.shopping_list === false || authStore.hiddenModules.includes('shopping_list'))
+  ) {
+    toastStore.error('O módulo de Lista de Compras não está habilitado no momento.')
+    router.replace('/')
+  } else if (
+    path.startsWith('/chores') &&
+    (flags.chores === false || authStore.hiddenModules.includes('chores'))
+  ) {
+    toastStore.error('O módulo de Afazeres da Casa não está habilitado no momento.')
+    router.replace('/')
+  } else if (
+    path.startsWith('/meals') &&
+    (flags.meal_plan === false || authStore.hiddenModules.includes('meal_plan'))
+  ) {
+    toastStore.error('O módulo de Cardápio da Semana não está habilitado no momento.')
+    router.replace('/')
+  } else if (
+    path.startsWith('/vehicles') &&
+    (flags.vehicles === false || authStore.hiddenModules.includes('vehicles'))
+  ) {
+    toastStore.error('O módulo de Histórico do Carro não está habilitado no momento.')
+    router.replace('/')
   }
 }
 
@@ -112,6 +136,14 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
     items.push({ label: 'Avisos no Telegram' })
   } else if (path.startsWith('/suggestions')) {
     items.push({ label: 'Sugestões & Ideias' })
+  } else if (path.startsWith('/shopping')) {
+    items.push({ label: 'Casa & Rotina · Lista de Compras' })
+  } else if (path.startsWith('/chores')) {
+    items.push({ label: 'Casa & Rotina · Afazeres da Casa' })
+  } else if (path.startsWith('/meals')) {
+    items.push({ label: 'Casa & Rotina · Cardápio da Semana' })
+  } else if (path.startsWith('/vehicles')) {
+    items.push({ label: 'Casa & Rotina · Histórico do Carro' })
   } else if (path.startsWith('/history')) {
     items.push({ label: 'Histórico' })
   } else if (path.startsWith('/goals')) {

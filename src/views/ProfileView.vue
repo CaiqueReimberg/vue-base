@@ -9,13 +9,16 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAuthStore } from '@/stores/auth/auth.store'
 import { useToastStore } from '@/stores/toast/toast.store'
 import {
+  Check,
   Crown,
+  EyeOff,
   KeyRound,
   Lock,
   LogOut,
   Mail,
   PlayCircle,
   ShieldCheck,
+  SlidersHorizontal,
   User,
   Users,
 } from 'lucide-vue-next'
@@ -29,7 +32,97 @@ const savingProfile = ref(false)
 const savingPassword = ref(false)
 const linking = ref(false)
 const togglingOverview = ref(false)
+const savingHiddenModuleKey = ref<string | null>(null)
 const profile = ref<UserProfile | null>(null)
+
+const OPTIONAL_USER_MODULES: Array<{
+  key: string
+  label: string
+  contextLabel: string
+  description: string
+}> = [
+  {
+    key: 'shopping_list',
+    label: 'Lista de Compras',
+    contextLabel: 'Casa & Rotina',
+    description: 'Lista de mercado inteligente organizada por setor e compartilhada com o par.',
+  },
+  {
+    key: 'chores',
+    label: 'Afazeres da Casa',
+    contextLabel: 'Casa & Rotina',
+    description: 'Tarefas recorrentes por cômodo, placar mensal e rodízio automático.',
+  },
+  {
+    key: 'meal_plan',
+    label: 'Cardápio da Semana',
+    contextLabel: 'Casa & Rotina',
+    description: 'Planejamento semanal de refeições integrado com a Lista de Compras.',
+  },
+  {
+    key: 'vehicles',
+    label: 'Histórico do Carro',
+    contextLabel: 'Casa & Rotina',
+    description: 'Garagem, revisões por KM ou data, documentos e gastos do veículo.',
+  },
+  {
+    key: 'cards',
+    label: 'Cartões & Faturas',
+    contextLabel: 'Finanças',
+    description: 'Cadastro de cartões de crédito e lançamento mensal de faturas.',
+  },
+  {
+    key: 'agenda',
+    label: 'Agenda de Vencimentos',
+    contextLabel: 'Finanças',
+    description: 'Linha do tempo mensal de vencimentos por dia.',
+  },
+  {
+    key: 'accounts',
+    label: 'Dinheiro Guardado (CDBs)',
+    contextLabel: 'Finanças',
+    description: 'Acompanhamento de reservas financeiras e CDBs.',
+  },
+]
+
+const availableUserModules = computed(() => {
+  const sysFlags = profile.value?.features ?? {}
+  return OPTIONAL_USER_MODULES.filter((mod) => sysFlags[mod.key] !== false)
+})
+
+function isModuleVisibleForMe(key: string): boolean {
+  const hidden = profile.value?.hiddenModules ?? []
+  return !hidden.includes(key)
+}
+
+async function toggleMyModuleVisibility(key: string, label: string) {
+  if (!profile.value || savingHiddenModuleKey.value) return
+  savingHiddenModuleKey.value = key
+  const currentHidden = new Set(profile.value.hiddenModules ?? [])
+  const willHide = !currentHidden.has(key)
+  if (willHide) {
+    currentHidden.add(key)
+  } else {
+    currentHidden.delete(key)
+  }
+
+  try {
+    const updated = await usersApi.updateMe({
+      hiddenModules: Array.from(currentHidden),
+    })
+    profile.value = updated
+    authStore.profile = updated
+    toastStore.success(
+      willHide
+        ? `${label} ocultado do seu menu lateral.`
+        : `${label} exibido novamente no seu menu lateral!`,
+    )
+  } catch (e) {
+    toastStore.error(e instanceof Error ? e.message : 'Erro ao salvar preferência de módulo.')
+  } finally {
+    savingHiddenModuleKey.value = null
+  }
+}
 
 const nameInput = ref('')
 const newPassword = ref('')
@@ -400,6 +493,58 @@ function handleLogout() {
               {{ linking ? 'Vinculando...' : 'Vincular conta' }}
             </Button>
           </form>
+        </CardContent>
+      </Card>
+
+      <!-- Card 4: Personalizar Módulos Visíveis no Menu -->
+      <Card v-if="hasPremiumAccess && availableUserModules.length > 0">
+        <CardHeader class="border-b border-border py-3.5 px-5">
+          <div class="flex items-center gap-2">
+            <SlidersHorizontal class="h-4 w-4 text-primary" />
+            <CardTitle class="text-sm font-semibold">Módulos visíveis no seu menu</CardTitle>
+          </div>
+          <CardDescription class="text-xs">
+            Oculte áreas que você não utiliza para manter seu menu lateral ainda mais enxuto.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent class="p-5 space-y-2.5">
+          <button
+            v-for="mod in availableUserModules"
+            :key="mod.key"
+            type="button"
+            class="flex w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors disabled:opacity-50"
+            :class="
+              isModuleVisibleForMe(mod.key)
+                ? 'border-primary/35 bg-primary/5'
+                : 'border-border bg-muted/20 opacity-80 hover:opacity-100'
+            "
+            :disabled="savingHiddenModuleKey === mod.key"
+            @click="toggleMyModuleVisibility(mod.key, mod.label)"
+          >
+            <div class="space-y-0.5 min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-bold text-foreground">
+                  {{ mod.label }}
+                </span>
+                <Badge variant="outline" class="text-[10px] px-1.5 py-0 font-normal">
+                  {{ mod.contextLabel }}
+                </Badge>
+              </div>
+              <p class="text-[11px] text-muted-foreground leading-relaxed">
+                {{ mod.description }}
+              </p>
+            </div>
+
+            <Badge
+              :variant="isModuleVisibleForMe(mod.key) ? 'success' : 'secondary'"
+              class="shrink-0 gap-1 text-[10px] px-2 py-0.5"
+            >
+              <Check v-if="isModuleVisibleForMe(mod.key)" class="h-2.5 w-2.5" />
+              <EyeOff v-else class="h-2.5 w-2.5" />
+              <span>{{ isModuleVisibleForMe(mod.key) ? 'Visível' : 'Oculto' }}</span>
+            </Badge>
+          </button>
         </CardContent>
       </Card>
 

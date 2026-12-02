@@ -20,6 +20,7 @@ export const users = sqliteTable('users', {
   isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
   soloMode: integer('solo_mode', { mode: 'boolean' }).notNull().default(false),
   onboardingCompletedAt: text('onboarding_completed_at'),
+  hiddenModulesJson: text('hidden_modules_json').notNull().default('[]'),
   telegramChatId: text('telegram_chat_id'),
   telegramUsername: text('telegram_username'),
   telegramLinkedAt: text('telegram_linked_at'),
@@ -39,6 +40,7 @@ export const featureFlags = sqliteTable('feature_flags', {
   label: text('label').notNull(),
   description: text('description').notNull(),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  adminOnly: integer('admin_only', { mode: 'boolean' }).notNull().default(false),
   updatedAt: text('updated_at').notNull(),
 })
 
@@ -335,4 +337,131 @@ export const suggestionVotes = sqliteTable('suggestion_votes', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text('created_at').notNull(),
+})
+
+export const shoppingItems = sqliteTable('shopping_items', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('mercearia'),
+  quantity: text('quantity'),
+  estimatedPrice: real('estimated_price'),
+  checked: integer('checked', { mode: 'boolean' }).notNull().default(false),
+  checkedAt: text('checked_at'),
+  isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const shoppingFrequentItems = sqliteTable('shopping_frequent_items', {
+  id: text('id').primaryKey(),
+  normalizedName: text('normalized_name').notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('mercearia'),
+  defaultQuantity: text('default_quantity'),
+  timesAdded: integer('times_added').notNull().default(1),
+  lastAddedAt: text('last_added_at').notNull(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+})
+
+export const householdChores = sqliteTable('household_chores', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('geral'),
+  frequency: text('frequency').notNull().default('weekly'),
+  nextDueDate: text('next_due_date').notNull(),
+  assignedUserId: text('assigned_user_id').references(() => users.id, { onDelete: 'set null' }),
+  autoRotate: integer('auto_rotate', { mode: 'boolean' }).notNull().default(false),
+  isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(true),
+  completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
+  lastCompletedAt: text('last_completed_at'),
+  lastCompletedByUserId: text('last_completed_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  completedCount: integer('completed_count').notNull().default(0),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const choreCompletions = sqliteTable('chore_completions', {
+  id: text('id').primaryKey(),
+  choreId: text('chore_id')
+    .notNull()
+    .references(() => householdChores.id, { onDelete: 'cascade' }),
+  completedByUserId: text('completed_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  completedDate: text('completed_date').notNull(),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+})
+
+export const mealPlanEntries = sqliteTable('meal_plan_entries', {
+  id: text('id').primaryKey(),
+  weekStart: text('week_start').notNull(),
+  dayOfWeek: integer('day_of_week').notNull(),
+  slot: text('slot').notNull().default('dinner'),
+  title: text('title').notNull(),
+  ingredients: text('ingredients'),
+  cookUserId: text('cook_user_id').references(() => users.id, { onDelete: 'set null' }),
+  isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const vehicles = sqliteTable('vehicles', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  brandModel: text('brand_model'),
+  plate: text('plate'),
+  year: integer('year'),
+  fuelType: text('fuel_type').notNull().default('flex'),
+  currentKm: integer('current_km').notNull().default(0),
+  isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const vehicleRecords = sqliteTable('vehicle_records', {
+  id: text('id').primaryKey(),
+  vehicleId: text('vehicle_id')
+    .notNull()
+    .references(() => vehicles.id, { onDelete: 'cascade' }),
+  type: text('type').notNull().default('manutencao'),
+  title: text('title').notNull(),
+  serviceDate: text('service_date').notNull(),
+  kmAtService: integer('km_at_service'),
+  cost: real('cost'),
+  nextDueDate: text('next_due_date'),
+  nextDueKm: integer('next_due_km'),
+  shopName: text('shop_name'),
+  notes: text('notes'),
+  expenseTransactionId: text('expense_transaction_id'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 })

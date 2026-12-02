@@ -19,9 +19,33 @@ export default defineEventHandler(async (event) => {
     notFound('Funcionalidade não encontrada')
   }
 
-  const body = await readBody<{ enabled?: boolean }>(event)
-  if (typeof body?.enabled !== 'boolean') {
-    badRequest('Informe o campo booleano enabled')
+  const body = await readBody<{
+    mode?: 'all' | 'admin_only' | 'disabled'
+    enabled?: boolean
+    adminOnly?: boolean
+  }>(event)
+
+  let nextEnabled = Boolean(def.enabled)
+  let nextAdminOnly = Boolean(def.adminOnly)
+
+  if (body?.mode) {
+    if (body.mode === 'all') {
+      nextEnabled = true
+      nextAdminOnly = false
+    } else if (body.mode === 'admin_only') {
+      nextEnabled = true
+      nextAdminOnly = true
+    } else if (body.mode === 'disabled') {
+      nextEnabled = false
+      nextAdminOnly = false
+    } else {
+      badRequest('Modo inválido. Use all, admin_only ou disabled.')
+    }
+  } else if (typeof body?.enabled === 'boolean') {
+    nextEnabled = body.enabled
+    nextAdminOnly = typeof body?.adminOnly === 'boolean' ? body.adminOnly : false
+  } else {
+    badRequest('Informe mode (all | admin_only | disabled) ou enabled')
   }
 
   const now = new Date().toISOString()
@@ -35,7 +59,8 @@ export default defineEventHandler(async (event) => {
     await db
       .update(featureFlags)
       .set({
-        enabled: body.enabled,
+        enabled: nextEnabled,
+        adminOnly: nextAdminOnly,
         updatedAt: now,
       })
       .where(eq(featureFlags.key, key))
@@ -44,16 +69,25 @@ export default defineEventHandler(async (event) => {
       key: def.key,
       label: def.label,
       description: def.description,
-      enabled: body.enabled,
+      enabled: nextEnabled,
+      adminOnly: nextAdminOnly,
       updatedAt: now,
     })
   }
+
+  const mode: 'all' | 'admin_only' | 'disabled' = !nextEnabled
+    ? 'disabled'
+    : nextAdminOnly
+      ? 'admin_only'
+      : 'all'
 
   return {
     key: def.key,
     label: existing?.label || def.label,
     description: existing?.description || def.description,
-    enabled: body.enabled,
+    enabled: nextEnabled,
+    adminOnly: nextAdminOnly,
+    mode,
     updatedAt: now,
   }
 })

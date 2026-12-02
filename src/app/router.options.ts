@@ -69,6 +69,26 @@ export default <RouterConfig>{
           component: () => import('@/views/SuggestionsView.vue'),
         },
         {
+          path: 'shopping',
+          name: 'shopping',
+          component: () => import('@/views/ShoppingListView.vue'),
+        },
+        {
+          path: 'chores',
+          name: 'chores',
+          component: () => import('@/views/ChoresView.vue'),
+        },
+        {
+          path: 'meals',
+          name: 'meals',
+          component: () => import('@/views/MealPlanView.vue'),
+        },
+        {
+          path: 'vehicles',
+          name: 'vehicles',
+          component: () => import('@/views/VehiclesView.vue'),
+        },
+        {
           path: 'expenses',
           name: 'expenses',
           component: () => import('@/views/ExpensesView.vue'),

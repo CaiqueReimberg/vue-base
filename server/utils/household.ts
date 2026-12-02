@@ -8,66 +8,122 @@ export const DEFAULT_FEATURE_FLAGS: Array<{
   label: string
   description: string
   enabled: boolean
+  adminOnly?: boolean
 }> = [
   {
     key: 'accounts',
     label: 'Dinheiro Guardado (CDBs)',
     description: 'Controle de contas, reservas e CDBs',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'invoices',
     label: 'Análise de Faturas (IA)',
     description: 'Destrinchador de faturas OFX e CSV com Gemini (também exige permissão no usuário)',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'monthly_control',
     label: 'Contas Fixas',
     description: 'Gestão de contas fixas e recorrentes do mês',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'debts',
     label: 'Dívidas & Parcelas',
     description: 'Controle de financiamentos e compras parceladas',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'cards',
     label: 'Cartões & Faturas',
     description: 'Cadastro de cartões de crédito e lançamento mensal de faturas',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'agenda',
     label: 'Agenda de Vencimentos',
     description: 'Calendário de vencimentos do mês',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'telegram',
     label: 'Avisos no Telegram',
     description: 'Sessão de vínculo com Bot do Telegram e alertas diários de vencimento',
     enabled: true,
+    adminOnly: false,
   },
   {
     key: 'suggestions',
     label: 'Sugestões & Ideias',
     description: 'Mural colaborativo para usuários enviarem ideias, votarem e acompanharem entregas',
     enabled: true,
+    adminOnly: false,
+  },
+  {
+    key: 'shopping_list',
+    label: 'Lista de Compras (Casa)',
+    description: 'Lista de mercado inteligente por setor no contexto Casa e Rotina',
+    enabled: true,
+    adminOnly: true,
+  },
+  {
+    key: 'chores',
+    label: 'Afazeres da Casa',
+    description: 'Tarefas domésticas, divisão justa e rodízio automático do casal',
+    enabled: true,
+    adminOnly: true,
+  },
+  {
+    key: 'meal_plan',
+    label: 'Cardápio da Semana',
+    description: 'Planejamento semanal de refeições integrado à Lista de Compras',
+    enabled: true,
+    adminOnly: true,
+  },
+  {
+    key: 'vehicles',
+    label: 'Histórico do Carro',
+    description: 'Garagem, revisões por KM ou data, documentos e gastos do veículo',
+    enabled: true,
+    adminOnly: true,
   },
 ]
 
-export async function getSystemFeatureFlagsMap(): Promise<Record<string, boolean>> {
+export function parseHiddenModules(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return Array.from(
+      new Set(
+        parsed
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((s) => s.trim()),
+      ),
+    )
+  } catch {
+    return []
+  }
+}
+
+export async function getSystemFeatureFlagsMap(viewerIsAdmin = false): Promise<Record<string, boolean>> {
   const map: Record<string, boolean> = {}
   for (const def of DEFAULT_FEATURE_FLAGS) {
-    map[def.key] = def.enabled
+    map[def.key] = Boolean(def.enabled) && (!def.adminOnly || viewerIsAdmin)
   }
   try {
     const rows = await db.select().from(featureFlags)
     for (const r of rows) {
-      map[r.key] = Boolean(r.enabled)
+      const isEnabled = Boolean(r.enabled)
+      const isAdminOnly = Boolean(r.adminOnly)
+      map[r.key] = isEnabled && (!isAdminOnly || viewerIsAdmin)
     }
   } catch {
     // Se a tabela ainda não existir no SQLite local, usa os defaults
@@ -179,7 +235,8 @@ export async function getUserProfileResponse(userId: string) {
     }
   }
 
-  const features = await getSystemFeatureFlagsMap()
+  const features = await getSystemFeatureFlagsMap(Boolean(user.isAdmin))
+  const hiddenModules = parseHiddenModules(user.hiddenModulesJson)
 
   return {
     id: user.id,
@@ -193,6 +250,7 @@ export async function getUserProfileResponse(userId: string) {
     soloMode: Boolean(user.soloMode),
     onboardingCompletedAt: user.onboardingCompletedAt ?? null,
     features,
+    hiddenModules,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     family: familyObj,
@@ -212,8 +270,17 @@ export async function assertPremiumUser(userId: string) {
   return user
 }
 
-export async function assertFeatureFlagEnabled(key: string, label = 'Este módulo') {
-  const features = await getSystemFeatureFlagsMap()
+export async function assertFeatureFlagEnabled(
+  key: string,
+  label = 'Este módulo',
+  viewerUserId?: string,
+) {
+  let viewerIsAdmin = false
+  if (viewerUserId) {
+    const u = await getUserOrThrow(viewerUserId)
+    viewerIsAdmin = Boolean(u.isAdmin)
+  }
+  const features = await getSystemFeatureFlagsMap(viewerIsAdmin)
   if (features[key] === false) {
     throw createError({
       statusCode: 403,
@@ -224,7 +291,7 @@ export async function assertFeatureFlagEnabled(key: string, label = 'Este módul
 }
 
 export async function assertInvoiceAnalysisEnabled(userId: string) {
-  await assertFeatureFlagEnabled('invoices', 'O módulo de Análise de Faturas')
+  await assertFeatureFlagEnabled('invoices', 'O módulo de Análise de Faturas', userId)
   const user = await getUserOrThrow(userId)
   if (!user.invoiceAnalysisEnabled && !user.isAdmin) {
     throw createError({
@@ -237,7 +304,7 @@ export async function assertInvoiceAnalysisEnabled(userId: string) {
 }
 
 export async function assertTelegramFeatureEnabled(userId: string) {
-  await assertFeatureFlagEnabled('telegram', 'O módulo de Avisos no Telegram')
+  await assertFeatureFlagEnabled('telegram', 'O módulo de Avisos no Telegram', userId)
   const user = await getUserOrThrow(userId)
   if (!user.telegramEnabled && !user.isAdmin) {
     throw createError({

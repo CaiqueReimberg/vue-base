@@ -9,6 +9,7 @@ import {
   usersApi,
   type AdminUserItem,
   type SystemFeatureFlagItem,
+  type SystemFeatureMode,
 } from '@/api/users.api'
 import { useAuthStore } from '@/stores/auth/auth.store'
 import { useToastStore } from '@/stores/toast/toast.store'
@@ -71,21 +72,29 @@ async function fetchSystemFeatures() {
   }
 }
 
-async function toggleSystemFeature(feat: SystemFeatureFlagItem) {
-  if (updatingFeatureKey.value) return
+function getFeatureMode(feat: SystemFeatureFlagItem): SystemFeatureMode {
+  if (feat.mode) return feat.mode
+  if (!feat.enabled) return 'disabled'
+  if (feat.adminOnly) return 'admin_only'
+  return 'all'
+}
+
+async function setSystemFeatureMode(feat: SystemFeatureFlagItem, mode: SystemFeatureMode) {
+  if (updatingFeatureKey.value || getFeatureMode(feat) === mode) return
   updatingFeatureKey.value = feat.key
-  const nextVal = !feat.enabled
   try {
-    const updated = await usersApi.updateSystemFeature(feat.key, nextVal)
+    const updated = await usersApi.updateSystemFeature(feat.key, mode)
     systemFeatures.value = systemFeatures.value.map((f) =>
       f.key === updated.key ? updated : f,
     )
     await authStore.fetchProfile()
-    toastStore.success(
-      nextVal
-        ? `Módulo "${updated.label}" habilitado no sistema!`
-        : `Módulo "${updated.label}" bloqueado e ocultado do menu!`,
-    )
+    const modeLabel =
+      mode === 'all'
+        ? 'liberado para todos'
+        : mode === 'admin_only'
+          ? 'liberado somente para Admins'
+          : 'bloqueado no sistema'
+    toastStore.success(`Módulo "${updated.label}" ${modeLabel}!`)
   } catch (err) {
     toastStore.error(
       err instanceof Error ? err.message : 'Erro ao atualizar funcionalidade.',
@@ -302,37 +311,97 @@ onMounted(async () => {
         </div>
 
         <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <button
+          <div
             v-for="feat in systemFeatures"
             :key="feat.key"
-            type="button"
-            class="flex flex-col justify-between gap-2 rounded-xl border p-3.5 text-left transition-all disabled:opacity-50"
+            class="flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition-all"
             :class="
-              feat.enabled
-                ? 'border-emerald-500/35 bg-emerald-500/5 hover:bg-emerald-500/10'
-                : 'border-border bg-muted/30 opacity-80 hover:opacity-100'
+              getFeatureMode(feat) === 'all'
+                ? 'border-emerald-500/35 bg-emerald-500/5'
+                : getFeatureMode(feat) === 'admin_only'
+                  ? 'border-amber-500/35 bg-amber-500/5'
+                  : 'border-border bg-muted/30 opacity-85'
             "
-            :disabled="updatingFeatureKey === feat.key"
-            @click="toggleSystemFeature(feat)"
           >
-            <div class="flex items-center justify-between gap-2 w-full">
-              <span class="text-xs font-bold text-foreground truncate">
-                {{ feat.label }}
-              </span>
-              <Badge
-                :variant="feat.enabled ? 'success' : 'secondary'"
-                class="text-[10px] px-1.5 py-0 shrink-0 gap-1"
-              >
-                <Check v-if="feat.enabled" class="h-2.5 w-2.5" />
-                <Lock v-else class="h-2.5 w-2.5" />
-                <span>{{ feat.enabled ? 'Ativo' : 'Bloqueado' }}</span>
-              </Badge>
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2 w-full">
+                <span class="text-xs font-bold text-foreground truncate">
+                  {{ feat.label }}
+                </span>
+                <Badge
+                  :variant="
+                    getFeatureMode(feat) === 'all'
+                      ? 'success'
+                      : getFeatureMode(feat) === 'admin_only'
+                        ? 'warning'
+                        : 'secondary'
+                  "
+                  class="text-[10px] px-1.5 py-0 shrink-0 gap-1"
+                >
+                  <Check v-if="getFeatureMode(feat) === 'all'" class="h-2.5 w-2.5" />
+                  <ShieldCheck v-else-if="getFeatureMode(feat) === 'admin_only'" class="h-2.5 w-2.5" />
+                  <Lock v-else class="h-2.5 w-2.5" />
+                  <span>
+                    {{
+                      getFeatureMode(feat) === 'all'
+                        ? 'Todos'
+                        : getFeatureMode(feat) === 'admin_only'
+                          ? 'Só Admins'
+                          : 'Bloqueado'
+                    }}
+                  </span>
+                </Badge>
+              </div>
+
+              <p class="text-[11px] text-muted-foreground line-clamp-2">
+                {{ feat.description }}
+              </p>
             </div>
 
-            <p class="text-[11px] text-muted-foreground line-clamp-2">
-              {{ feat.description }}
-            </p>
-          </button>
+            <div class="grid grid-cols-3 gap-1 rounded-lg bg-muted/70 p-0.5">
+              <button
+                type="button"
+                class="rounded-md py-1 text-[10px] font-semibold transition-colors disabled:opacity-50"
+                :class="
+                  getFeatureMode(feat) === 'all'
+                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                "
+                :disabled="updatingFeatureKey === feat.key"
+                @click="setSystemFeatureMode(feat, 'all')"
+              >
+                Todos
+              </button>
+
+              <button
+                type="button"
+                class="rounded-md py-1 text-[10px] font-semibold transition-colors disabled:opacity-50"
+                :class="
+                  getFeatureMode(feat) === 'admin_only'
+                    ? 'bg-amber-500 text-zinc-950 shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                "
+                :disabled="updatingFeatureKey === feat.key"
+                @click="setSystemFeatureMode(feat, 'admin_only')"
+              >
+                Só Admin
+              </button>
+
+              <button
+                type="button"
+                class="rounded-md py-1 text-[10px] font-semibold transition-colors disabled:opacity-50"
+                :class="
+                  getFeatureMode(feat) === 'disabled'
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                "
+                :disabled="updatingFeatureKey === feat.key"
+                @click="setSystemFeatureMode(feat, 'disabled')"
+              >
+                Off
+              </button>
+            </div>
+          </div>
         </div>
       </CardContent>
     </Card>

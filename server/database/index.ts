@@ -283,6 +283,123 @@ function createSqliteDb() {
       created_at TEXT NOT NULL,
       UNIQUE(suggestion_id, user_id)
     );
+
+    CREATE TABLE IF NOT EXISTS feature_flags (
+      key TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      admin_only INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS shopping_items (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'mercearia',
+      quantity TEXT,
+      estimated_price REAL,
+      checked INTEGER NOT NULL DEFAULT 0,
+      checked_at TEXT,
+      is_shared INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS shopping_frequent_items (
+      id TEXT PRIMARY KEY,
+      normalized_name TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'mercearia',
+      default_quantity TEXT,
+      times_added INTEGER NOT NULL DEFAULT 1,
+      last_added_at TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      UNIQUE(user_id, normalized_name)
+    );
+
+    CREATE TABLE IF NOT EXISTS household_chores (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'geral',
+      frequency TEXT NOT NULL DEFAULT 'weekly',
+      next_due_date TEXT NOT NULL,
+      assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      auto_rotate INTEGER NOT NULL DEFAULT 0,
+      is_shared INTEGER NOT NULL DEFAULT 1,
+      completed INTEGER NOT NULL DEFAULT 0,
+      last_completed_at TEXT,
+      last_completed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      notes TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chore_completions (
+      id TEXT PRIMARY KEY,
+      chore_id TEXT NOT NULL REFERENCES household_chores(id) ON DELETE CASCADE,
+      completed_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      completed_date TEXT NOT NULL,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS meal_plan_entries (
+      id TEXT PRIMARY KEY,
+      week_start TEXT NOT NULL,
+      day_of_week INTEGER NOT NULL,
+      slot TEXT NOT NULL DEFAULT 'dinner',
+      title TEXT NOT NULL,
+      ingredients TEXT,
+      cook_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      is_shared INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS vehicles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      brand_model TEXT,
+      plate TEXT,
+      year INTEGER,
+      fuel_type TEXT NOT NULL DEFAULT 'flex',
+      current_km INTEGER NOT NULL DEFAULT 0,
+      is_shared INTEGER NOT NULL DEFAULT 1,
+      notes TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      family_id TEXT REFERENCES families(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS vehicle_records (
+      id TEXT PRIMARY KEY,
+      vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+      type TEXT NOT NULL DEFAULT 'manutencao',
+      title TEXT NOT NULL,
+      service_date TEXT NOT NULL,
+      km_at_service INTEGER,
+      cost REAL,
+      next_due_date TEXT,
+      next_due_km INTEGER,
+      shop_name TEXT,
+      notes TEXT,
+      expense_transaction_id TEXT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `)
 
   const userCols = (sqlite.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map(
@@ -305,6 +422,15 @@ function createSqliteDb() {
   }
   if (!userCols.includes('onboarding_completed_at')) {
     sqlite.exec('ALTER TABLE users ADD COLUMN onboarding_completed_at TEXT;')
+  }
+  if (!userCols.includes('hidden_modules_json')) {
+    sqlite.exec("ALTER TABLE users ADD COLUMN hidden_modules_json TEXT NOT NULL DEFAULT '[]';")
+  }
+  const ffCols = (
+    sqlite.prepare('PRAGMA table_info(feature_flags)').all() as Array<{ name: string }>
+  ).map((c) => c.name)
+  if (ffCols.length > 0 && !ffCols.includes('admin_only')) {
+    sqlite.exec('ALTER TABLE feature_flags ADD COLUMN admin_only INTEGER NOT NULL DEFAULT 0;')
   }
   if (!userCols.includes('telegram_chat_id')) {
     sqlite.exec('ALTER TABLE users ADD COLUMN telegram_chat_id TEXT;')

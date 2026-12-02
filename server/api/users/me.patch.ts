@@ -14,6 +14,7 @@ export default defineEventHandler(async (event) => {
     password?: string
     soloMode?: boolean
     onboardingCompleted?: boolean
+    hiddenModules?: string[]
   }>(event)
   const user = await getUserOrThrow(userId)
 
@@ -51,6 +52,17 @@ export default defineEventHandler(async (event) => {
 
   if (typeof body?.onboardingCompleted === 'boolean') {
     updates.onboardingCompletedAt = body.onboardingCompleted ? now : null
+  }
+
+  if (Array.isArray(body?.hiddenModules)) {
+    const cleanHidden = Array.from(
+      new Set(
+        body.hiddenModules
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((s) => s.trim()),
+      ),
+    )
+    updates.hiddenModulesJson = JSON.stringify(cleanHidden)
   }
 
   await db.update(users).set(updates).where(eq(users.id, userId))

@@ -81,8 +81,16 @@ export const useAuthStore = defineStore('auth', {
           agenda: true,
           telegram: true,
           suggestions: true,
+          shopping_list: false,
+          chores: false,
+          meal_plan: false,
+          vehicles: false,
         }
       )
+    },
+
+    hiddenModules(state): string[] {
+      return state.profile?.hiddenModules ?? []
     },
 
     /** `sub` do JWT (id do usuário logado) */

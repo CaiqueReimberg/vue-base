@@ -12,11 +12,21 @@ export default defineEventHandler(async (event) => {
 
   return DEFAULT_FEATURE_FLAGS.map((def) => {
     const row = dbMap.get(def.key)
+    const enabled = row ? Boolean(row.enabled) : Boolean(def.enabled)
+    const adminOnly = row ? Boolean(row.adminOnly) : Boolean(def.adminOnly)
+    const mode: 'all' | 'admin_only' | 'disabled' = !enabled
+      ? 'disabled'
+      : adminOnly
+        ? 'admin_only'
+        : 'all'
+
     return {
       key: def.key,
       label: row?.label || def.label,
       description: row?.description || def.description,
-      enabled: row ? Boolean(row.enabled) : def.enabled,
+      enabled,
+      adminOnly,
+      mode,
       updatedAt: row?.updatedAt || new Date().toISOString(),
     }
   })

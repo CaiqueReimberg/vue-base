@@ -24,6 +24,7 @@ export const users = dualpactSchema.table('users', {
   isAdmin: boolean('is_admin').notNull().default(false),
   soloMode: boolean('solo_mode').notNull().default(false),
   onboardingCompletedAt: text('onboarding_completed_at'),
+  hiddenModulesJson: text('hidden_modules_json').notNull().default('[]'),
   telegramChatId: text('telegram_chat_id'),
   telegramUsername: text('telegram_username'),
   telegramLinkedAt: text('telegram_linked_at'),
@@ -43,6 +44,7 @@ export const featureFlags = dualpactSchema.table('feature_flags', {
   label: text('label').notNull(),
   description: text('description').notNull(),
   enabled: boolean('enabled').notNull().default(true),
+  adminOnly: boolean('admin_only').notNull().default(false),
   updatedAt: text('updated_at').notNull(),
 })
 
@@ -339,4 +341,131 @@ export const suggestionVotes = dualpactSchema.table('suggestion_votes', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text('created_at').notNull(),
+})
+
+export const shoppingItems = dualpactSchema.table('shopping_items', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('mercearia'),
+  quantity: text('quantity'),
+  estimatedPrice: doublePrecision('estimated_price'),
+  checked: boolean('checked').notNull().default(false),
+  checkedAt: text('checked_at'),
+  isShared: boolean('is_shared').notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const shoppingFrequentItems = dualpactSchema.table('shopping_frequent_items', {
+  id: text('id').primaryKey(),
+  normalizedName: text('normalized_name').notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull().default('mercearia'),
+  defaultQuantity: text('default_quantity'),
+  timesAdded: integer('times_added').notNull().default(1),
+  lastAddedAt: text('last_added_at').notNull(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+})
+
+export const householdChores = dualpactSchema.table('household_chores', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('geral'),
+  frequency: text('frequency').notNull().default('weekly'),
+  nextDueDate: text('next_due_date').notNull(),
+  assignedUserId: text('assigned_user_id').references(() => users.id, { onDelete: 'set null' }),
+  autoRotate: boolean('auto_rotate').notNull().default(false),
+  isShared: boolean('is_shared').notNull().default(true),
+  completed: boolean('completed').notNull().default(false),
+  lastCompletedAt: text('last_completed_at'),
+  lastCompletedByUserId: text('last_completed_by_user_id').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  completedCount: integer('completed_count').notNull().default(0),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const choreCompletions = dualpactSchema.table('chore_completions', {
+  id: text('id').primaryKey(),
+  choreId: text('chore_id')
+    .notNull()
+    .references(() => householdChores.id, { onDelete: 'cascade' }),
+  completedByUserId: text('completed_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  completedDate: text('completed_date').notNull(),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+})
+
+export const mealPlanEntries = dualpactSchema.table('meal_plan_entries', {
+  id: text('id').primaryKey(),
+  weekStart: text('week_start').notNull(),
+  dayOfWeek: integer('day_of_week').notNull(),
+  slot: text('slot').notNull().default('dinner'),
+  title: text('title').notNull(),
+  ingredients: text('ingredients'),
+  cookUserId: text('cook_user_id').references(() => users.id, { onDelete: 'set null' }),
+  isShared: boolean('is_shared').notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const vehicles = dualpactSchema.table('vehicles', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  brandModel: text('brand_model'),
+  plate: text('plate'),
+  year: integer('year'),
+  fuelType: text('fuel_type').notNull().default('flex'),
+  currentKm: integer('current_km').notNull().default(0),
+  isShared: boolean('is_shared').notNull().default(true),
+  notes: text('notes'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  familyId: text('family_id').references(() => families.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+export const vehicleRecords = dualpactSchema.table('vehicle_records', {
+  id: text('id').primaryKey(),
+  vehicleId: text('vehicle_id')
+    .notNull()
+    .references(() => vehicles.id, { onDelete: 'cascade' }),
+  type: text('type').notNull().default('manutencao'),
+  title: text('title').notNull(),
+  serviceDate: text('service_date').notNull(),
+  kmAtService: integer('km_at_service'),
+  cost: doublePrecision('cost'),
+  nextDueDate: text('next_due_date'),
+  nextDueKm: integer('next_due_km'),
+  shopName: text('shop_name'),
+  notes: text('notes'),
+  expenseTransactionId: text('expense_transaction_id'),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
 })

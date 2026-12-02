@@ -12,17 +12,22 @@ export interface UserProfile {
   soloMode?: boolean
   onboardingCompletedAt?: string | null
   features?: Record<string, boolean>
+  hiddenModules?: string[]
   createdAt: string
   updatedAt: string
   family: { id: string; name: string; shareOverview?: boolean } | null
   partner: { id: string; email: string; name: string | null } | null
 }
 
+export type SystemFeatureMode = 'all' | 'admin_only' | 'disabled'
+
 export interface SystemFeatureFlagItem {
   key: string
   label: string
   description: string
   enabled: boolean
+  adminOnly?: boolean
+  mode?: SystemFeatureMode
   updatedAt: string
 }
 
@@ -54,6 +59,7 @@ export interface UpdateMePayload {
   password?: string
   soloMode?: boolean
   onboardingCompleted?: boolean
+  hiddenModules?: string[]
 }
 
 export const usersApi = {
@@ -118,10 +124,17 @@ export const usersApi = {
     return request<SystemFeatureFlagItem[]>('/admin/features')
   },
 
-  updateSystemFeature(key: string, enabled: boolean): Promise<SystemFeatureFlagItem> {
+  updateSystemFeature(
+    key: string,
+    modeOrEnabled: boolean | SystemFeatureMode,
+  ): Promise<SystemFeatureFlagItem> {
+    const body =
+      typeof modeOrEnabled === 'boolean'
+        ? { enabled: modeOrEnabled }
+        : { mode: modeOrEnabled }
     return request<SystemFeatureFlagItem>(`/admin/features/${key}`, {
       method: 'PATCH',
-      body: JSON.stringify({ enabled }),
+      body: JSON.stringify(body),
     })
   },
 }

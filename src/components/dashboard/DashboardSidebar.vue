@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useThemeStore } from '@/stores/theme/theme.store'
 import { useAuthStore } from '@/stores/auth/auth.store'
 import { storeToRefs } from 'pinia'
 import {
   BarChart3,
   BellRing,
+  Car,
+  CheckSquare,
   Target,
   CalendarDays,
   ChevronLeft,
@@ -16,6 +18,7 @@ import {
   EyeOff,
   FileSpreadsheet,
   HeartHandshake,
+  Home,
   LayoutDashboard,
   Lightbulb,
   LogOut,
@@ -23,9 +26,12 @@ import {
   PiggyBank,
   Scale,
   ShieldCheck,
+  ShoppingCart,
   Sun,
   TrendingUp,
   UserCircle,
+  UtensilsCrossed,
+  Wallet,
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -38,6 +44,10 @@ const emit = defineEmits<{
   'toggle-collapse': []
 }>()
 
+type AppContext = 'finance' | 'home'
+
+const CONTEXT_STORAGE_KEY = 'dp-active-context'
+
 const router = useRouter()
 const route = useRoute()
 const config = useRuntimeConfig()
@@ -45,10 +55,23 @@ const appVersion = config.public.appVersion || '1.0.0'
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
 const { isDark, hideValues } = storeToRefs(themeStore)
-const { invoiceAnalysisEnabled, telegramRemindersEnabled, isAdmin, isPremium, featureFlags } =
-  storeToRefs(authStore)
+const {
+  invoiceAnalysisEnabled,
+  telegramRemindersEnabled,
+  isAdmin,
+  isPremium,
+  featureFlags,
+  hiddenModules,
+} = storeToRefs(authStore)
+
+const activeContext = ref<AppContext>('finance')
 
 onMounted(() => {
+  const saved = localStorage.getItem(CONTEXT_STORAGE_KEY)
+  if (saved === 'home' || saved === 'finance') {
+    activeContext.value = saved
+  }
+  syncContextWithPath(route.path)
   if (!authStore.profileLoaded) {
     authStore.fetchProfile()
   }
@@ -68,6 +91,7 @@ interface NavItem {
 
 interface NavGroup {
   id: string
+  context: 'finance' | 'home' | 'global'
   title: string
   items: NavItem[]
 }
@@ -75,6 +99,7 @@ interface NavGroup {
 const rawNavGroups: NavGroup[] = [
   {
     id: 'month',
+    context: 'finance',
     title: 'Visão do Mês',
     items: [
       { to: '/', label: 'Início (Mês)', icon: LayoutDashboard, exact: true, moduleKey: null, requireInvoiceFlag: false, requireAdmin: false },
@@ -85,6 +110,7 @@ const rawNavGroups: NavGroup[] = [
   },
   {
     id: 'commitments',
+    context: 'finance',
     title: 'Compromissos',
     items: [
       { to: '/monthly-control', label: 'Contas Fixas', icon: ClipboardCheck, exact: false, moduleKey: 'monthly_control', requireInvoiceFlag: false, requireAdmin: false },
@@ -95,6 +121,7 @@ const rawNavGroups: NavGroup[] = [
   },
   {
     id: 'wealth',
+    context: 'finance',
     title: 'Patrimônio & Evolução',
     items: [
       { to: '/accounts', label: 'Dinheiro Guardado (CDBs)', icon: PiggyBank, exact: false, moduleKey: 'accounts', requireInvoiceFlag: false, requireAdmin: false },
@@ -103,7 +130,19 @@ const rawNavGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'home_routine',
+    context: 'home',
+    title: 'Casa & Rotina',
+    items: [
+      { to: '/shopping', label: 'Lista de Compras', icon: ShoppingCart, exact: false, moduleKey: 'shopping_list', requireInvoiceFlag: false, requireAdmin: false },
+      { to: '/chores', label: 'Afazeres da Casa', icon: CheckSquare, exact: false, moduleKey: 'chores', requireInvoiceFlag: false, requireAdmin: false },
+      { to: '/meals', label: 'Cardápio da Semana', icon: UtensilsCrossed, exact: false, moduleKey: 'meal_plan', requireInvoiceFlag: false, requireAdmin: false },
+      { to: '/vehicles', label: 'Histórico do Carro', icon: Car, exact: false, moduleKey: 'vehicles', requireInvoiceFlag: false, requireAdmin: false },
+    ],
+  },
+  {
     id: 'feedback',
+    context: 'global',
     title: 'Comunidade',
     items: [
       { to: '/suggestions', label: 'Sugestões & Ideias', icon: Lightbulb, exact: false, moduleKey: 'suggestions', requireInvoiceFlag: false, allowNonPremium: true, requireAdmin: false },
@@ -111,6 +150,7 @@ const rawNavGroups: NavGroup[] = [
   },
   {
     id: 'admin',
+    context: 'global',
     title: 'Administração',
     items: [
       { to: '/admin/users', label: 'Usuários & Features', icon: ShieldCheck, exact: false, moduleKey: null, requireInvoiceFlag: false, requireAdmin: true },
@@ -118,21 +158,94 @@ const rawNavGroups: NavGroup[] = [
   },
 ]
 
+function isItemAllowed(item: NavItem): boolean {
+  if (item.requireAdmin) return isAdmin.value
+  if (!isPremium.value && !item.allowNonPremium) return false
+  if (item.moduleKey) {
+    if (featureFlags.value[item.moduleKey] === false) return false
+    if (hiddenModules.value.includes(item.moduleKey)) return false
+  }
+  if (item.requireInvoiceFlag && !invoiceAnalysisEnabled.value) return false
+  if (item.requireTelegramFlag && !telegramRemindersEnabled.value) return false
+  return true
+}
+
+const allowedHomeItems = computed(() =>
+  rawNavGroups
+    .filter((g) => g.context === 'home')
+    .flatMap((g) => g.items.filter(isItemAllowed)),
+)
+
+const hasHomeContext = computed(() => isPremium.value && allowedHomeItems.value.length > 0)
+
+const effectiveContext = computed<AppContext>(() => {
+  if (activeContext.value === 'home' && hasHomeContext.value) return 'home'
+  return 'finance'
+})
+
 const navGroups = computed(() =>
   rawNavGroups
+    .filter((g) => g.context === effectiveContext.value || g.context === 'global')
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => {
-        if (item.requireAdmin) return isAdmin.value
-        if (!isPremium.value && !item.allowNonPremium) return false
-        if (item.moduleKey && featureFlags.value[item.moduleKey] === false) return false
-        if (item.requireInvoiceFlag && !invoiceAnalysisEnabled.value) return false
-        if (item.requireTelegramFlag && !telegramRemindersEnabled.value) return false
-        return true
-      }),
+      items: group.items.filter(isItemAllowed),
     }))
     .filter((group) => group.items.length > 0),
 )
+
+function isHomeRoutePath(path: string): boolean {
+  return (
+    path.startsWith('/shopping') ||
+    path.startsWith('/chores') ||
+    path.startsWith('/meals') ||
+    path.startsWith('/vehicles') ||
+    path.startsWith('/home')
+  )
+}
+
+function syncContextWithPath(path: string) {
+  if (isHomeRoutePath(path)) {
+    activeContext.value = 'home'
+    localStorage.setItem(CONTEXT_STORAGE_KEY, 'home')
+  } else if (
+    path === '/' ||
+    path.startsWith('/incomes') ||
+    path.startsWith('/agenda') ||
+    path.startsWith('/notifications') ||
+    path.startsWith('/monthly-control') ||
+    path.startsWith('/debts') ||
+    path.startsWith('/invoices') ||
+    path.startsWith('/cards') ||
+    path.startsWith('/accounts') ||
+    path.startsWith('/goals') ||
+    path.startsWith('/history') ||
+    path.startsWith('/budgets') ||
+    path.startsWith('/movements')
+  ) {
+    activeContext.value = 'finance'
+    localStorage.setItem(CONTEXT_STORAGE_KEY, 'finance')
+  }
+}
+
+watch(
+  () => route.path,
+  (nextPath) => {
+    syncContextWithPath(nextPath)
+  },
+)
+
+function switchContext(next: AppContext) {
+  activeContext.value = next
+  localStorage.setItem(CONTEXT_STORAGE_KEY, next)
+  if (next === 'home') {
+    const firstHome = allowedHomeItems.value[0]
+    if (firstHome && !isHomeRoutePath(route.path)) {
+      router.push(firstHome.to)
+    }
+  } else if (isHomeRoutePath(route.path)) {
+    router.push('/')
+  }
+}
 
 function toggleTheme() {
   themeStore.toggle()
@@ -158,15 +271,91 @@ function logout() {
     aria-label="Menu principal"
   >
     <div class="flex h-full flex-col justify-between p-3">
-      <!-- Brand + Grouped Navigation -->
-      <div class="flex min-h-0 flex-1 flex-col gap-4">
+      <!-- Brand + Context Switcher + Grouped Navigation -->
+      <div class="flex min-h-0 flex-1 flex-col gap-3.5">
         <div class="flex h-10 shrink-0 items-center gap-2.5 px-2">
           <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
             <HeartHandshake class="h-4 w-4" />
           </div>
           <div v-show="mobileOpen || !collapsed" class="flex flex-col leading-none">
             <span class="text-sm font-semibold tracking-tight text-foreground">DuoPact</span>
-            <span class="text-[11px] text-muted-foreground">Finanças a dois</span>
+            <span class="text-[11px] text-muted-foreground">
+              {{ effectiveContext === 'home' ? 'Casa & Rotina' : 'Finanças a dois' }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Seletor de Contexto (Finanças vs Casa & Rotina) -->
+        <div v-if="hasHomeContext" class="shrink-0">
+          <!-- Expandido -->
+          <div
+            v-if="mobileOpen || !collapsed"
+            class="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/60 p-1"
+            role="tablist"
+            aria-label="Alternar área do DuoPact"
+          >
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="effectiveContext === 'finance'"
+              class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all"
+              :class="
+                effectiveContext === 'finance'
+                  ? 'bg-card text-foreground shadow-2xs dark:bg-secondary'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="switchContext('finance')"
+            >
+              <Wallet class="h-3.5 w-3.5 shrink-0" :class="effectiveContext === 'finance' ? 'text-primary' : ''" />
+              <span>Finanças</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="effectiveContext === 'home'"
+              class="flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all"
+              :class="
+                effectiveContext === 'home'
+                  ? 'bg-card text-foreground shadow-2xs dark:bg-secondary'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="switchContext('home')"
+            >
+              <Home class="h-3.5 w-3.5 shrink-0" :class="effectiveContext === 'home' ? 'text-primary' : ''" />
+              <span>Casa</span>
+            </button>
+          </div>
+
+          <!-- Recolhido no Desktop -->
+          <div v-else class="flex flex-col gap-1 rounded-xl border border-border bg-muted/50 p-1">
+            <button
+              type="button"
+              title="Contexto: Finanças"
+              class="flex h-7 w-full items-center justify-center rounded-lg transition-colors"
+              :class="
+                effectiveContext === 'finance'
+                  ? 'bg-card text-primary shadow-2xs dark:bg-secondary'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="switchContext('finance')"
+            >
+              <Wallet class="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              title="Contexto: Casa & Rotina"
+              class="flex h-7 w-full items-center justify-center rounded-lg transition-colors"
+              :class="
+                effectiveContext === 'home'
+                  ? 'bg-card text-primary shadow-2xs dark:bg-secondary'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="switchContext('home')"
+            >
+              <Home class="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
 
