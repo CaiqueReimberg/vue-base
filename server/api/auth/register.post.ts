@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { readBody, setCookie } from 'h3'
 import { db } from '../../database'
 import { users } from '../../database/schema'
-import { badRequest, conflict, signJwt } from '../../utils/auth'
+import { badRequest, conflict, JWT_MAX_AGE_SECONDS, signJwt } from '../../utils/auth'
 
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ email?: string; name?: string; password?: string }>(event)
@@ -35,6 +35,7 @@ export default defineEventHandler(async (event) => {
     name,
     password: hashedPassword,
     familyId: null,
+    lastAccessAt: now,
     createdAt: now,
     updatedAt: now,
   })
@@ -42,7 +43,7 @@ export default defineEventHandler(async (event) => {
   const token = signJwt({ sub: id, email })
   setCookie(event, 'auth_token', token, {
     path: '/',
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: JWT_MAX_AGE_SECONDS,
     sameSite: 'lax',
   })
 

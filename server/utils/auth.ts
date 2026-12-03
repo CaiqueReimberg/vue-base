@@ -19,10 +19,12 @@ export function toPublicUser(
   }
 }
 
+export const JWT_MAX_AGE_SECONDS = 60 * 60 * 24 // 24 horas
+
 export function signJwt(payload: { sub: string; email: string }): string {
   const config = useRuntimeConfig()
   const secret = config.jwtSecret || process.env.JWT_SECRET || 'dualpact-super-secret-jwt-key-dev'
-  return jwt.sign(payload, secret, { expiresIn: '30d' })
+  return jwt.sign(payload, secret, { expiresIn: '24h' })
 }
 
 export function requireAuthUser(event: H3Event): { userId: string; email: string } {

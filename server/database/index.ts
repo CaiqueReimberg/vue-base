@@ -462,6 +462,9 @@ function createSqliteDb() {
   if (!userCols.includes('telegram_last_sent_date')) {
     sqlite.exec('ALTER TABLE users ADD COLUMN telegram_last_sent_date TEXT;')
   }
+  if (!userCols.includes('last_access_at')) {
+    sqlite.exec('ALTER TABLE users ADD COLUMN last_access_at TEXT;')
+  }
 
   const famCols = (sqlite.prepare('PRAGMA table_info(families)').all() as Array<{ name: string }>).map(
     (c) => c.name,

@@ -13,6 +13,7 @@ export default defineEventHandler(async (event) => {
   const page = Math.max(1, Number(query.page) || 1)
   const pageSize = Math.min(50, Math.max(1, Number(query.pageSize) || 10))
   const search = typeof query.search === 'string' ? query.search.trim().toLowerCase() : ''
+  const sort = query.sort === 'created_at' ? 'created_at' : 'last_access'
 
   const allUsers = await db
     .select({
@@ -25,11 +26,19 @@ export default defineEventHandler(async (event) => {
       telegramEnabled: users.telegramEnabled,
       telegramChatId: users.telegramChatId,
       isAdmin: users.isAdmin,
+      lastAccessAt: users.lastAccessAt,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
     .from(users)
     .orderBy(desc(users.createdAt))
+
+  const cutoff24h = Date.now() - 24 * 60 * 60 * 1000
+  const activeLast24hCount = allUsers.filter((u) => {
+    if (!u.lastAccessAt) return false
+    const t = Date.parse(u.lastAccessAt)
+    return Number.isFinite(t) && t >= cutoff24h
+  }).length
 
   const filtered = search
     ? allUsers.filter(
@@ -37,7 +46,16 @@ export default defineEventHandler(async (event) => {
           u.email.toLowerCase().includes(search) ||
           (u.name && u.name.toLowerCase().includes(search)),
       )
-    : allUsers
+    : [...allUsers]
+
+  if (sort === 'last_access') {
+    filtered.sort((a, b) => {
+      const ta = a.lastAccessAt ? Date.parse(a.lastAccessAt) : 0
+      const tb = b.lastAccessAt ? Date.parse(b.lastAccessAt) : 0
+      if (tb !== ta) return tb - ta
+      return (b.createdAt || '').localeCompare(a.createdAt || '')
+    })
+  }
 
   const total = filtered.length
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
@@ -56,6 +74,7 @@ export default defineEventHandler(async (event) => {
       telegramEnabled: Boolean(u.telegramEnabled),
       telegramConnected: Boolean(u.telegramChatId),
       isAdmin: Boolean(u.isAdmin),
+      lastAccessAt: u.lastAccessAt ?? null,
       createdAt: u.createdAt,
       updatedAt: u.updatedAt,
     })),
@@ -63,5 +82,6 @@ export default defineEventHandler(async (event) => {
     pageSize,
     total,
     totalPages,
+    activeLast24hCount,
   }
 })

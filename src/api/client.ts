@@ -2,7 +2,7 @@
 const BASE_URL = import.meta.env.VITE_API_URL || '/api'
 
 const AUTH_TOKEN_KEY = 'auth_token'
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 dias
+const COOKIE_MAX_AGE = 60 * 60 * 24 // 24 horas
 
 function readCookieToken(): string | null {
   if (typeof document === 'undefined') return null

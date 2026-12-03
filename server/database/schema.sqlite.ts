@@ -31,6 +31,7 @@ export const users = sqliteTable('users', {
   telegramNotifyOverdue: integer('telegram_notify_overdue', { mode: 'boolean' }).notNull().default(true),
   telegramIncludeCouple: integer('telegram_include_couple', { mode: 'boolean' }).notNull().default(true),
   telegramLastSentDate: text('telegram_last_sent_date'),
+  lastAccessAt: text('last_access_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })

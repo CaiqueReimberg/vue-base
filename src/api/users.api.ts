@@ -13,6 +13,7 @@ export interface UserProfile {
   onboardingCompletedAt?: string | null
   features?: Record<string, boolean>
   hiddenModules?: string[]
+  lastAccessAt?: string | null
   createdAt: string
   updatedAt: string
   family: { id: string; name: string; shareOverview?: boolean } | null
@@ -41,6 +42,7 @@ export interface AdminUserItem {
   telegramEnabled?: boolean
   telegramConnected?: boolean
   isAdmin: boolean
+  lastAccessAt?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -51,6 +53,7 @@ export interface AdminUsersPaginatedResponse {
   pageSize: number
   total: number
   totalPages: number
+  activeLast24hCount?: number
 }
 
 export interface UpdateMePayload {
@@ -96,11 +99,13 @@ export const usersApi = {
     page?: number
     pageSize?: number
     search?: string
+    sort?: 'last_access' | 'created_at'
   }): Promise<AdminUsersPaginatedResponse> {
     const qs = new URLSearchParams()
     if (params?.page) qs.set('page', String(params.page))
     if (params?.pageSize) qs.set('pageSize', String(params.pageSize))
     if (params?.search) qs.set('search', params.search)
+    if (params?.sort) qs.set('sort', params.sort)
     const query = qs.toString() ? `?${qs.toString()}` : ''
     return request<AdminUsersPaginatedResponse>(`/admin/users${query}`)
   },

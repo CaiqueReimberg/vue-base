@@ -77,6 +77,7 @@ export default defineEventHandler(async (event) => {
     telegramEnabled: nextTelegramEnabled,
     telegramConnected: Boolean(targetUser.telegramChatId),
     isAdmin: nextIsAdmin,
+    lastAccessAt: targetUser.lastAccessAt ?? null,
     createdAt: targetUser.createdAt,
     updatedAt: now,
   }

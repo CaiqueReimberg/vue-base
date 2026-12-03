@@ -35,6 +35,7 @@ export const users = dualpactSchema.table('users', {
   telegramNotifyOverdue: boolean('telegram_notify_overdue').notNull().default(true),
   telegramIncludeCouple: boolean('telegram_include_couple').notNull().default(true),
   telegramLastSentDate: text('telegram_last_sent_date'),
+  lastAccessAt: text('last_access_at'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 })

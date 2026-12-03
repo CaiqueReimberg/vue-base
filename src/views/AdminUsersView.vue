@@ -18,6 +18,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Crown,
   FileSpreadsheet,
   Lock,
@@ -38,6 +39,8 @@ const page = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 const totalPages = ref(1)
+const activeLast24hCount = ref(0)
+const sortBy = ref<'last_access' | 'created_at'>('last_access')
 const searchQuery = ref('')
 const updatingUserId = ref<string | null>(null)
 
@@ -57,6 +60,50 @@ function formatDateBr(iso: string) {
   } catch {
     return iso.slice(0, 10)
   }
+}
+
+function isAccessedRecently(iso?: string | null, windowMinutes = 20): boolean {
+  if (!iso) return false
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return false
+  return Date.now() - t <= windowMinutes * 60 * 1000
+}
+
+function isAccessedInLast24h(iso?: string | null): boolean {
+  if (!iso) return false
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return false
+  return Date.now() - t <= 24 * 60 * 60 * 1000
+}
+
+function formatLastAccessLabel(iso?: string | null): string {
+  if (!iso) return 'Sem acesso registrado'
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return 'Sem acesso registrado'
+
+  const d = new Date(t)
+  const datePart = d.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  })
+  const timePart = d.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  const diffMin = Math.max(0, Math.floor((Date.now() - t) / 60000))
+  if (diffMin < 2) return `Agora há pouco · ${timePart}`
+  if (diffMin < 60) return `Há ${diffMin} min · ${timePart}`
+
+  const diffHours = Math.floor(diffMin / 60)
+  if (diffHours < 24) return `Há ${diffHours}h · ${datePart} às ${timePart}`
+
+  const diffDays = Math.floor(diffHours / 24)
+  if (diffDays === 1) return `Há 1 dia · ${datePart} às ${timePart}`
+  if (diffDays <= 7) return `Há ${diffDays} dias · ${datePart} às ${timePart}`
+
+  return `${datePart} às ${timePart}`
 }
 
 async function fetchSystemFeatures() {
@@ -111,11 +158,13 @@ async function fetchUsers(targetPage = page.value) {
       page: targetPage,
       pageSize: pageSize.value,
       search: searchQuery.value.trim() || undefined,
+      sort: sortBy.value,
     })
     usersList.value = res.items
     page.value = res.page
     total.value = res.total
     totalPages.value = res.totalPages
+    activeLast24hCount.value = res.activeLast24hCount ?? 0
   } catch (err) {
     toastStore.error(
       err instanceof Error ? err.message : 'Não foi possível carregar a lista de usuários.',
@@ -126,6 +175,13 @@ async function fetchUsers(targetPage = page.value) {
 }
 
 function handleSearch() {
+  page.value = 1
+  fetchUsers(1)
+}
+
+function setSortMode(nextSort: 'last_access' | 'created_at') {
+  if (sortBy.value === nextSort) return
+  sortBy.value = nextSort
   page.value = 1
   fetchUsers(1)
 }
@@ -408,17 +464,51 @@ onMounted(async () => {
 
     <!-- Card 2: Lista Paginada de Usuários -->
     <Card>
-      <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
-        <div class="flex items-center gap-2">
+      <CardHeader class="flex flex-col gap-3 border-b border-border py-3.5 px-5 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-wrap items-center gap-2">
           <Users class="h-4 w-4 text-primary" />
           <CardTitle class="text-sm font-semibold">
             Usuários Cadastrados
           </CardTitle>
           <Badge variant="secondary">{{ total }}</Badge>
+          <Badge variant="outline" class="gap-1.5 text-[11px] border-primary/35 text-primary">
+            <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+            {{ activeLast24hCount }} {{ activeLast24hCount === 1 ? 'ativo nas últimas 24h' : 'ativos nas últimas 24h' }}
+          </Badge>
         </div>
-        <CardDescription class="text-xs">
-          Página {{ page }} de {{ totalPages }}
-        </CardDescription>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+            <button
+              type="button"
+              class="rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors"
+              :class="
+                sortBy === 'last_access'
+                  ? 'bg-card text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="setSortMode('last_access')"
+            >
+              Último acesso
+            </button>
+            <button
+              type="button"
+              class="rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors"
+              :class="
+                sortBy === 'created_at'
+                  ? 'bg-card text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="setSortMode('created_at')"
+            >
+              Cadastro
+            </button>
+          </div>
+
+          <CardDescription class="text-xs">
+            Página {{ page }} de {{ totalPages }}
+          </CardDescription>
+        </div>
       </CardHeader>
 
       <CardContent class="p-0">
@@ -493,7 +583,24 @@ onMounted(async () => {
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span v-if="u.name">{{ u.name }} ·</span>
-                <span>Cadastrado em {{ formatDateBr(u.createdAt) }}</span>
+                <span>Cadastrado em {{ formatDateBr(u.createdAt) }} ·</span>
+                <span
+                  class="inline-flex items-center gap-1.5 font-medium"
+                  :class="
+                    isAccessedRecently(u.lastAccessAt)
+                      ? 'text-primary font-semibold'
+                      : isAccessedInLast24h(u.lastAccessAt)
+                        ? 'text-foreground'
+                        : 'text-muted-foreground'
+                  "
+                >
+                  <span
+                    v-if="isAccessedRecently(u.lastAccessAt)"
+                    class="h-2 w-2 rounded-full bg-primary animate-pulse"
+                  />
+                  <Clock v-else class="h-3 w-3 opacity-80" />
+                  <span>Último acesso: {{ formatLastAccessLabel(u.lastAccessAt) }}</span>
+                </span>
               </div>
             </div>
 

@@ -201,8 +201,35 @@ export async function getPublicUsersMap(userIds: string[]): Promise<Map<string, 
   return map
 }
 
+const lastAccessMemoryCache = new Map<string, number>()
+
+export async function touchUserLastAccess(
+  userId: string,
+  knownLastAccessIso?: string | null,
+  minIntervalMs = 2 * 60 * 1000,
+): Promise<string | null> {
+  const nowMs = Date.now()
+  const cachedMs = lastAccessMemoryCache.get(userId) ?? 0
+  const dbMs = knownLastAccessIso ? Date.parse(knownLastAccessIso) : 0
+  const latestKnownMs = Math.max(cachedMs, Number.isFinite(dbMs) ? dbMs : 0)
+
+  if (latestKnownMs > 0 && nowMs - latestKnownMs < minIntervalMs) {
+    return knownLastAccessIso ?? new Date(latestKnownMs).toISOString()
+  }
+
+  const nowIso = new Date(nowMs).toISOString()
+  lastAccessMemoryCache.set(userId, nowMs)
+  try {
+    await db.update(users).set({ lastAccessAt: nowIso }).where(eq(users.id, userId))
+    return nowIso
+  } catch {
+    return knownLastAccessIso ?? null
+  }
+}
+
 export async function getUserProfileResponse(userId: string) {
   const user = await getUserOrThrow(userId)
+  const effectiveLastAccessAt = await touchUserLastAccess(userId, user.lastAccessAt, 60 * 1000)
   const hasPremiumAccess = Boolean(user.isPremium || user.isAdmin)
 
   let familyObj: { id: string; name: string; shareOverview: boolean } | null = null
@@ -251,6 +278,7 @@ export async function getUserProfileResponse(userId: string) {
     onboardingCompletedAt: user.onboardingCompletedAt ?? null,
     features,
     hiddenModules,
+    lastAccessAt: effectiveLastAccessAt,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     family: familyObj,
@@ -260,6 +288,7 @@ export async function getUserProfileResponse(userId: string) {
 
 export async function assertPremiumUser(userId: string) {
   const user = await getUserOrThrow(userId)
+  await touchUserLastAccess(userId, user.lastAccessAt, 3 * 60 * 1000)
   if (!user.isPremium && !user.isAdmin) {
     throw createError({
       statusCode: 403,

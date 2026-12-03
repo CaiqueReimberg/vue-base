@@ -747,6 +747,14 @@ const MIGRATIONS: MigrationStep[] = [
             description = EXCLUDED.description;
     `,
   },
+  {
+    id: '0020_add_user_last_access_at',
+    description: 'Adiciona coluna last_access_at em users para registrar o ultimo acesso da conta',
+    up: (s) => `
+      ALTER TABLE "${s}".users
+        ADD COLUMN IF NOT EXISTS last_access_at TEXT;
+    `,
+  },
 ]
 
 export const LAST_MIGRATION_ID = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? ''
