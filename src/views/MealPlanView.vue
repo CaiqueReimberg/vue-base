@@ -275,7 +275,7 @@ async function handleSendSingleEntryIngredients(entry: MealPlanEntry) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl space-y-5">
+  <div class="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
     <!-- Cabeçalho e Navegação de Semana -->
     <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       <div>

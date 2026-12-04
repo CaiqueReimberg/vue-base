@@ -15,7 +15,6 @@ import { CurrencyInput } from '@/components/ui/currency-input'
 import { Skeleton } from '@/components/ui/skeleton'
 import TruncatedText from '@/components/ui/tooltip/TruncatedText.vue'
 import PremiumOnboarding from '@/components/dashboard/PremiumOnboarding.vue'
-import DashboardInvoiceInsights from '@/components/dashboard/DashboardInvoiceInsights.vue'
 import IncomeEntrySheet from '@/components/incomes/IncomeEntrySheet.vue'
 import {
   useDashboardStore,
@@ -27,7 +26,12 @@ import { useAuthStore } from '@/stores/auth/auth.store'
 import { useThemeStore } from '@/stores/theme/theme.store'
 import { useToastStore } from '@/stores/toast/toast.store'
 import { cardsApi } from '@/api/cards.api'
-import { invoicesApi, type SavedInvoiceAnalysis } from '@/api/invoices.api'
+import {
+  categoriesApi,
+  inferExpenseCategoryFromText,
+  sortExpenseCategoriesForPicker,
+  type CategoryItem,
+} from '@/api/categories.api'
 import { recurringApi } from '@/api/recurring.api'
 import { transactionsApi } from '@/api/transactions.api'
 import { usersApi } from '@/api/users.api'
@@ -55,6 +59,7 @@ import {
   Plus,
   Receipt,
   Repeat,
+  ShoppingBag,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -95,6 +100,8 @@ const coupleShareOverview = computed(() =>
 )
 const partnerOverview = computed(() => commitment.value?.partnerOverview ?? null)
 const togglingCoupleOverview = ref(false)
+const coupleDrawerOpen = ref(false)
+const mobileBillsTab = ref<'pending' | 'paid'>('pending')
 
 async function toggleCoupleOverview() {
   if (!hasPartner.value || togglingCoupleOverview.value) return
@@ -142,19 +149,35 @@ const checkinDrawerOpen = ref(false)
 const leftoverInput = ref<number | ''>('')
 const savingCheckin = ref(false)
 
-// 3. Drawer: Nova Conta Fixa, Fatura de Cartão OU Financiamento/Parcela direto na Home!
+// 3. Drawer: Compra Pontual (já paga), Conta Fixa, Fatura de Cartão OU Financiamento direto na Home!
+type AddExpenseMode = 'spot' | 'recurring' | 'card_invoice' | 'debt'
 const addDrawerOpen = ref(false)
-const addMode = ref<'recurring' | 'card_invoice' | 'debt'>('recurring')
+const addMode = ref<AddExpenseMode>('spot')
 const myCards = ref<CreditCardItem[]>([])
 const loadingMyCards = ref(false)
 const selectedCardId = ref<string>('new')
 const billName = ref('')
 const billAmount = ref<number | ''>('')
 const billDueDay = ref<number | ''>(10)
+const spotDate = ref('')
+const spotCategoryId = ref('')
+const spotCategoryManual = ref(false)
+const expenseCategories = ref<CategoryItem[]>([])
 const billInstallments = ref<number | ''>(36)
 const billDebtCategory = ref<DebtCategory>('car')
 const billShared = ref(false)
 const submitting = ref(false)
+
+const quickCategoryChips = computed(() => expenseCategories.value.slice(0, 8))
+
+const QUICK_SPOT_PRESETS = [
+  'Padaria',
+  'Mercado',
+  'Almoço / Lanche',
+  'Farmácia',
+  'Transporte',
+  'Lazer',
+]
 
 const selectedExistingCard = computed(() =>
   selectedCardId.value !== 'new'
@@ -233,6 +256,14 @@ const filteredPaidTotal = computed(() =>
   filteredPaidItems.value
     .filter((i) => scopeFilter.value === 'shared' || !isMyBillPaidByPartner(i))
     .reduce((s, i) => s + i.amount, 0),
+)
+
+const filteredSpotPaidItems = computed(() =>
+  filteredPaidItems.value.filter((i) => i.kind === 'transaction' && !i.canUnmarkPaid),
+)
+
+const filteredSpotPaidTotal = computed(() =>
+  filteredSpotPaidItems.value.reduce((s, i) => s + i.amount, 0),
 )
 
 const filteredTotalCount = computed(
@@ -388,47 +419,29 @@ watch(
 )
 
 const initialSummaryLoaded = ref(false)
-const dashboardInvoices = ref<SavedInvoiceAnalysis[]>([])
-const loadingDashboardInvoices = ref(false)
 
-const hasScopedInvoiceInsights = computed(() => {
-  if (!authStore.invoiceAnalysisEnabled || dashboardInvoices.value.length === 0) return false
-  const scoped =
-    scopeFilter.value === 'shared'
-      ? dashboardInvoices.value.filter((inv) => Boolean(inv.isShared))
-      : dashboardInvoices.value.filter((inv) =>
-          isMyResource(inv.owner ?? null, authStore.currentUserId),
-        )
-  return scoped.some((inv) => (inv.items?.length ?? 0) > 0)
-})
-
-async function loadDashboardInvoices() {
-  if (!authStore.invoiceAnalysisEnabled || loadingDashboardInvoices.value) return
-  loadingDashboardInvoices.value = true
+async function loadExpenseCategories() {
   try {
-    dashboardInvoices.value = await invoicesApi.list()
+    const list = await categoriesApi.list('expense')
+    expenseCategories.value = sortExpenseCategoriesForPicker(list)
   } catch {
-    // silencioso no widget complementar do Dashboard
-  } finally {
-    loadingDashboardInvoices.value = false
+    // silencioso
   }
 }
 
-watch(
-  () => authStore.invoiceAnalysisEnabled,
-  (enabled) => {
-    if (enabled && dashboardInvoices.value.length === 0) {
-      loadDashboardInvoices()
-    }
-  },
-  { immediate: true },
-)
+watch(billName, (val) => {
+  if (addMode.value !== 'spot' || spotCategoryManual.value) return
+  const inferred = inferExpenseCategoryFromText(expenseCategories.value, val)
+  if (inferred) {
+    spotCategoryId.value = inferred
+  }
+})
 
 onMounted(async () => {
   await Promise.all([
     dashboardStore.fetchSummary(),
     accountsStore.fetchAll(),
-    loadDashboardInvoices(),
+    loadExpenseCategories(),
   ])
   initialSummaryLoaded.value = true
   if (dashboardStore.error) {
@@ -554,7 +567,17 @@ function selectCardInDrawer(cardId: string) {
       : ''
 }
 
-function switchAddMode(mode: 'recurring' | 'card_invoice' | 'debt') {
+function defaultDateForActiveMonth(): string {
+  const now = new Date()
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const activeYm = referenceMonth.value || currentYm
+  if (activeYm === currentYm) {
+    return `${currentYm}-${String(now.getDate()).padStart(2, '0')}`
+  }
+  return `${activeYm}-01`
+}
+
+function switchAddMode(mode: AddExpenseMode) {
   addMode.value = mode
   if (mode === 'card_invoice') {
     if (myCards.value.length > 0) {
@@ -567,21 +590,32 @@ function switchAddMode(mode: 'recurring' | 'card_invoice' | 'debt') {
     billName.value = ''
     billAmount.value = ''
     billDueDay.value = 10
-    billShared.value = false
+    spotDate.value = defaultDateForActiveMonth()
+    spotCategoryId.value = ''
+    spotCategoryManual.value = false
+    billShared.value = scopeFilter.value === 'shared' && hasPartner.value
   }
 }
 
-function openAddDrawer(mode: 'recurring' | 'card_invoice' | 'debt' = 'recurring') {
-  addMode.value = mode
+function openAddDrawer(mode?: AddExpenseMode) {
+  const initialMode: AddExpenseMode =
+    mode ?? (totalBillsCount.value === 0 ? 'recurring' : 'spot')
+  addMode.value = initialMode
   selectedCardId.value = 'new'
   billName.value = ''
   billAmount.value = ''
   billDueDay.value = 10
+  spotDate.value = defaultDateForActiveMonth()
+  spotCategoryId.value = ''
+  spotCategoryManual.value = false
   billInstallments.value = 36
   billDebtCategory.value = 'car'
-  billShared.value = false
+  billShared.value = scopeFilter.value === 'shared' && hasPartner.value
   addDrawerOpen.value = true
   loadMyCardsForMonth()
+  if (expenseCategories.value.length === 0) {
+    loadExpenseCategories()
+  }
 }
 
 async function submitNewBill() {
@@ -597,7 +631,9 @@ async function submitNewBill() {
       return
     }
   } else if (!billName.value.trim()) {
-    toastStore.error('Informe o nome da conta.')
+    toastStore.error(
+      addMode.value === 'spot' ? 'Informe o que você comprou.' : 'Informe o nome da conta.',
+    )
     return
   }
 
@@ -609,7 +645,30 @@ async function submitNewBill() {
     let wasDeduplicated = false
     let displayTitle = billName.value.trim()
 
-    if (addMode.value === 'card_invoice') {
+    if (addMode.value === 'spot') {
+      const chosenDate =
+        spotDate.value && /^\d{4}-\d{2}-\d{2}$/.test(spotDate.value)
+          ? spotDate.value
+          : defaultDateForActiveMonth()
+      const paidIso = new Date(`${chosenDate}T12:00:00`).toISOString()
+
+      await transactionsApi.createExpense({
+        description: displayTitle,
+        amount,
+        occurredAt: paidIso,
+        paidAt: paidIso,
+        status: 'cleared',
+        referenceMonth: ym,
+        categoryId: spotCategoryId.value || undefined,
+        isShared: billShared.value,
+      })
+
+      mobileBillsTab.value = 'paid'
+      toastStore.success(`${displayTitle} registrado em Já Paguei!`)
+      addDrawerOpen.value = false
+      await dashboardStore.fetchSummary(ym)
+      return
+    } else if (addMode.value === 'card_invoice') {
       let targetCardId = selectedCardId.value
       if (targetCardId === 'new') {
         const createdCard = await cardsApi.create({
@@ -687,6 +746,8 @@ async function handleCurrentMonth() {
 const itemDrawerOpen = ref(false)
 const itemDrawerMode = ref<'pay' | 'edit'>('pay')
 const selectedItem = ref<DashboardPendingItem | DashboardPaidItem | null>(null)
+const selectedItemTitle = ref('')
+const selectedItemCategoryId = ref('')
 const selectedItemAmount = ref<number | ''>('')
 const selectedVaultAccountId = ref<string>('')
 const selectedPayerUserId = ref<string>('')
@@ -697,11 +758,17 @@ function openItemDrawer(
   mode: 'pay' | 'edit',
 ) {
   selectedItem.value = item
+  selectedItemTitle.value = item.title
+  selectedItemCategoryId.value =
+    'categoryId' in item && item.categoryId ? item.categoryId : ''
   selectedItemAmount.value = item.amount
   itemDrawerMode.value = mode
   selectedPayerUserId.value = authStore.currentUserId || ''
   if (item.kind === 'savings' && myVaultAccounts.value.length > 0 && !selectedVaultAccountId.value) {
     selectedVaultAccountId.value = myVaultAccounts.value[0].id
+  }
+  if (item.kind === 'transaction' && expenseCategories.value.length === 0) {
+    loadExpenseCategories()
   }
   itemDrawerOpen.value = true
 }
@@ -712,6 +779,10 @@ async function handleConfirmItemDrawer(alsoMarkPaid = false) {
   const numAmount = Number(selectedItemAmount.value)
   if (!Number.isFinite(numAmount) || numAmount <= 0) {
     toastStore.error('Informe um valor válido maior que zero.')
+    return
+  }
+  if (itemDrawerMode.value === 'edit' && item.kind === 'transaction' && !selectedItemTitle.value.trim()) {
+    toastStore.error('Informe a descrição do gasto.')
     return
   }
 
@@ -733,9 +804,18 @@ async function handleConfirmItemDrawer(alsoMarkPaid = false) {
         toastStore.success(`${item.title} pago (${formatCurrency.value(numAmount)})!`)
       }
     } else {
-      await dashboardStore.updateItemMonthAmount(item, numAmount)
+      const updatedTitle =
+        item.kind === 'transaction' ? selectedItemTitle.value.trim() : undefined
+      const updatedCategoryId =
+        item.kind === 'transaction' ? selectedItemCategoryId.value || null : undefined
+      await dashboardStore.updateItemMonthAmount(
+        item,
+        numAmount,
+        updatedTitle,
+        updatedCategoryId,
+      )
       toastStore.success(
-        `Valor de ${item.title} ajustado para ${formatCurrency.value(numAmount)} neste mês!`,
+        `${updatedTitle || item.title} atualizado para ${formatCurrency.value(numAmount)}!`,
       )
     }
     itemDrawerOpen.value = false
@@ -756,6 +836,15 @@ async function handleUnmarkPaid(item: DashboardPaidItem) {
     toastStore.success(`${item.title} voltou para pendentes.`)
   } catch (e) {
     toastStore.error(e instanceof Error ? e.message : 'Erro ao desfazer')
+  }
+}
+
+async function handleRemovePaidSpot(item: DashboardPaidItem) {
+  try {
+    await dashboardStore.removePaidTransaction(item)
+    toastStore.success(`${item.title} removido dos gastos pagos.`)
+  } catch (e) {
+    toastStore.error(e instanceof Error ? e.message : 'Erro ao excluir compra pontual')
   }
 }
 
@@ -811,7 +900,7 @@ async function handleDashboardDeleteRecurring() {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1480px] px-3.5 py-4 sm:px-6 sm:py-6 lg:px-8 space-y-4 sm:space-y-5">
+  <div class="mx-auto max-w-5xl px-3.5 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
     <!-- Cabeçalho Responsivo: Mês + Botões sem estourar na lateral do celular -->
     <header class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex w-full items-center justify-between gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs sm:w-auto sm:inline-flex sm:justify-start">
@@ -871,10 +960,10 @@ async function handleDashboardDeleteRecurring() {
         <Button
           size="sm"
           class="h-9 w-full sm:w-auto gap-1.5 px-3.5"
-          @click="openAddDrawer('recurring')"
+          @click="openAddDrawer()"
         >
           <Plus class="h-4 w-4 shrink-0" />
-          <span>Nova conta</span>
+          <span>Novo gasto</span>
         </Button>
       </div>
     </header>
@@ -889,29 +978,27 @@ async function handleDashboardDeleteRecurring() {
       @open-add-bill="openAddDrawer('recurring')"
     />
 
-    <!-- 1. A EQUAÇÃO DO MÊS (Sua Renda, Suas Contas, Quero Guardar e Livre) -->
+    <!-- 1. RESUMO DO MÊS: PROTAGONISMO NO LIVRE PRA GASTAR + EQUAÇÃO ENXUTA -->
     <Card class="overflow-hidden border-primary/25 shadow-sm">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5 sm:px-5 sm:py-3">
-        <div class="flex items-center gap-2">
-          <Sparkles class="h-4 w-4 text-primary" />
-          <span class="text-xs font-semibold uppercase tracking-wider text-foreground">
-            {{ hasPartner ? `Seu Orçamento (${myShortName})` : 'Orçamento Livre do Mês' }}
+      <div class="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5 sm:px-5">
+        <div class="flex min-w-0 items-center gap-2">
+          <Sparkles class="h-4 w-4 shrink-0 text-primary" />
+          <span class="truncate text-xs font-semibold uppercase tracking-wider text-foreground">
+            {{ hasPartner ? `Seu Orçamento (${myShortName})` : 'Resumo do Mês' }}
           </span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex shrink-0 items-center gap-1">
           <Button
             v-if="hasPartner"
             type="button"
-            :variant="coupleShareOverview ? 'secondary' : 'ghost'"
+            variant="ghost"
             size="xs"
-            class="gap-1.5 text-xs"
-            :disabled="togglingCoupleOverview"
-            title="Exibir ou ocultar o quadro comparativo separado do casal"
-            @click="toggleCoupleOverview"
+            class="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            @click="coupleDrawerOpen = true"
           >
-            <Users class="h-3 w-3 text-primary" />
-            <span>{{ coupleShareOverview ? 'Ocultar casal' : 'Comparativo casal' }}</span>
+            <Users class="h-3.5 w-3.5 text-primary" />
+            <span>Comparativo casal</span>
           </Button>
 
           <Button
@@ -925,165 +1012,160 @@ async function handleDashboardDeleteRecurring() {
             <Flag class="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
             <span>Fechar mês</span>
           </Button>
-
-          <Button
-            variant="ghost"
-            size="xs"
-            class="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            @click="openPlanDrawer"
-          >
-            <PiggyBank class="h-3.5 w-3.5 text-primary" />
-            <span>Meta de reserva</span>
-          </Button>
         </div>
       </div>
 
       <CardContent class="p-3.5 sm:p-5">
-        <div v-if="loading && pendingItems.length === 0 && paidItems.length === 0" class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
-          <div v-for="n in 4" :key="n" class="flex flex-col justify-between rounded-xl border border-border bg-background p-2.5 sm:p-4 space-y-1.5 sm:space-y-2.5">
-            <Skeleton class="h-3 w-16 sm:w-24" />
-            <Skeleton class="h-5 sm:h-7 w-20 sm:w-32" />
-            <Skeleton class="h-2.5 w-20 sm:w-36" />
-          </div>
+        <div v-if="loading && pendingItems.length === 0 && paidItems.length === 0" class="grid grid-cols-1 gap-3 lg:grid-cols-12">
+          <Skeleton class="h-24 rounded-xl lg:col-span-5" />
+          <Skeleton class="h-24 rounded-xl lg:col-span-7" />
         </div>
 
-        <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-          <!-- Bloco 1: Renda no mês -->
+        <div v-else class="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
+          <!-- Protagonista: Livre pra gastar -->
           <div
-            class="group flex flex-col justify-between rounded-xl border border-border bg-background p-3 sm:p-4 text-left transition-colors hover:border-emerald-500/40"
-          >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">
-                Renda <span class="hidden sm:inline">no mês</span>
-              </span>
-              <button
-                type="button"
-                class="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 transition-colors shrink-0"
-                title="Adicionar novo ganho ou entrada no mês"
-                @click="incomeSheetOpen = true"
-              >
-                <Plus class="h-2.5 w-2.5" />
-                <span>Ganho</span>
-              </button>
-            </div>
-            <button
-              type="button"
-              class="mt-1.5 sm:mt-2 text-left text-lg sm:text-2xl font-bold tracking-tight tabular-nums text-foreground hover:text-primary transition-colors"
-              @click="incomeSheetOpen = true"
-            >
-              {{ formatCurrency(configuredIncome) }}
-            </button>
-            <RouterLink
-              v-if="incomesEntriesCount > 0"
-              to="/incomes"
-              class="mt-1 inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-300 truncate"
-            >
-              <span>{{ incomesEntriesCount }} {{ incomesEntriesCount === 1 ? 'entrada' : 'entradas' }} · Ver todas</span>
-              <ChevronRight class="h-3 w-3 shrink-0" />
-            </RouterLink>
-            <button
-              v-else
-              type="button"
-              class="mt-1 text-left text-[10px] sm:text-[11px] text-muted-foreground hover:text-foreground truncate"
-              @click="incomeSheetOpen = true"
-            >
-              {{ configuredIncome > 0 ? 'Somar ganho extra' : 'Adicionar ganho' }}
-            </button>
-          </div>
-
-          <!-- Bloco 2: Suas contas -->
-          <div class="flex flex-col justify-between rounded-xl border border-border bg-background p-3 sm:p-4">
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">Suas contas</span>
-              <Badge variant="secondary" class="text-[10px] px-1.5 py-0 shrink-0">
-                {{ totalBillsCount }}
-              </Badge>
-            </div>
-            <div class="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight tabular-nums text-foreground">
-              {{ formatCurrency(totalMonthBills) }}
-            </div>
-            <span class="mt-1 text-[10px] sm:text-[11px] text-muted-foreground truncate tabular-nums">
-              Restam {{ formatCurrency(afterBillsAmount) }}
-            </span>
-          </div>
-
-          <!-- Bloco 3: Quero guardar -->
-          <button
-            type="button"
-            class="group flex flex-col justify-between rounded-xl border border-border bg-background p-3 sm:p-4 text-left transition-colors hover:border-primary/40"
-            @click="openPlanDrawer"
-          >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">Quero guardar</span>
-              <Badge
-                v-if="configuredSavings > 0"
-                :variant="isSavingsPaid ? 'success' : 'warning'"
-                class="text-[10px] px-1.5 py-0 shrink-0"
-              >
-                {{ isSavingsPaid ? 'OK' : 'Meta' }}
-              </Badge>
-              <PiggyBank v-else class="h-3.5 w-3.5 text-primary shrink-0" />
-            </div>
-            <div class="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight tabular-nums text-primary">
-              {{ formatCurrency(configuredSavings) }}
-            </div>
-            <span class="mt-1 text-[10px] sm:text-[11px] text-muted-foreground truncate">
-              {{
-                configuredSavings > 0
-                  ? isSavingsPaid
-                    ? 'Já separado no mês'
-                    : 'Na lista Falta Pagar'
-                  : 'Definir reserva'
-              }}
-            </span>
-          </button>
-
-          <!-- Bloco 4: Livre pra gastar -->
-          <div
-            class="flex flex-col justify-between rounded-xl border bg-background p-3 sm:p-4 transition-colors"
+            class="flex flex-col justify-between rounded-xl border p-4 sm:p-5 lg:col-span-5 transition-colors"
             :class="
               freeToSpendAmount >= 0
-                ? 'border-emerald-500/30 bg-emerald-500/[0.04] dark:border-primary/30 dark:bg-background'
-                : 'border-rose-500/30 bg-rose-500/[0.04] dark:border-rose-400/25 dark:bg-background'
+                ? 'border-emerald-500/35 bg-emerald-500/[0.06] dark:border-primary/35 dark:bg-primary/[0.07]'
+                : 'border-rose-500/35 bg-rose-500/[0.05] dark:border-rose-400/30 dark:bg-background'
             "
           >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[11px] sm:text-xs font-medium text-muted-foreground truncate">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Livre pra gastar
               </span>
+              <span
+                v-if="freeToSpendAmount > 0"
+                class="rounded-full border border-emerald-500/25 bg-background/80 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:border-primary/30 dark:text-primary"
+              >
+                ~ {{ formatCurrency(freePerWeekAmount) }} / sem
+              </span>
               <Wallet
-                class="h-3.5 w-3.5 shrink-0"
-                :class="
-                  freeToSpendAmount >= 0
-                    ? 'text-emerald-600 dark:text-primary'
-                    : 'text-rose-600 dark:text-rose-400'
-                "
+                v-else
+                class="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
               />
             </div>
-            <div
-              class="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold tracking-tight tabular-nums"
-              :class="
-                freeToSpendAmount >= 0
-                  ? 'text-emerald-700 dark:text-primary'
-                  : 'text-rose-600 dark:text-rose-400'
-              "
-            >
-              {{ formatCurrency(freeToSpendAmount) }}
+
+            <div class="mt-2 flex items-baseline justify-between gap-2">
+              <div
+                class="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums"
+                :class="
+                  freeToSpendAmount >= 0
+                    ? 'text-emerald-700 dark:text-primary'
+                    : 'text-rose-600 dark:text-rose-400'
+                "
+              >
+                {{ formatCurrency(freeToSpendAmount) }}
+              </div>
             </div>
-            <span
-              v-if="freeToSpendAmount > 0"
-              class="mt-1 text-[10px] sm:text-[11px] text-muted-foreground truncate tabular-nums"
+
+            <p class="mt-1.5 text-[11px] text-muted-foreground">
+              <template v-if="freeToSpendAmount >= 0">
+                Saldo livre após descontar suas contas e sua meta de reserva
+              </template>
+              <template v-else>
+                Suas contas e reserva superam a renda atual deste mês
+              </template>
+            </p>
+          </div>
+
+          <!-- Pilares de apoio: Renda · Contas · Guardar (linhas limpas no celular, 3 colunas na Web) -->
+          <div class="grid grid-cols-1 divide-y divide-border/70 rounded-xl border border-border bg-background sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-7">
+            <!-- 1. Renda -->
+            <div class="flex items-center justify-between gap-3 p-3.5 sm:flex-col sm:items-start sm:justify-between sm:p-4">
+              <div class="min-w-0">
+                <span class="block text-xs font-medium text-muted-foreground">
+                  Renda do mês
+                </span>
+                <RouterLink
+                  v-if="incomesEntriesCount > 0"
+                  to="/incomes"
+                  class="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                >
+                  <span>{{ incomesEntriesCount }} {{ incomesEntriesCount === 1 ? 'entrada' : 'entradas' }} · Ver</span>
+                  <ChevronRight class="h-3 w-3 shrink-0" />
+                </RouterLink>
+                <button
+                  v-else
+                  type="button"
+                  class="mt-0.5 block text-left text-[11px] text-muted-foreground hover:text-primary transition-colors"
+                  @click="incomeSheetOpen = true"
+                >
+                  {{ configuredIncome > 0 ? 'Somar ganho extra' : 'Informar renda' }}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-foreground hover:text-primary transition-colors"
+                title="Adicionar ou revisar ganhos do mês"
+                @click="incomeSheetOpen = true"
+              >
+                {{ formatCurrency(configuredIncome) }}
+              </button>
+            </div>
+
+            <!-- 2. Contas -->
+            <div class="flex items-center justify-between gap-3 p-3.5 sm:flex-col sm:items-start sm:justify-between sm:p-4">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-medium text-muted-foreground">Suas contas</span>
+                  <Badge variant="secondary" class="px-1.5 py-0 text-[10px]">
+                    {{ totalBillsCount }}
+                  </Badge>
+                </div>
+                <span class="mt-0.5 block text-[11px] text-muted-foreground tabular-nums">
+                  Restam {{ formatCurrency(afterBillsAmount) }}
+                </span>
+              </div>
+
+              <div class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-foreground">
+                {{ formatCurrency(totalMonthBills) }}
+              </div>
+            </div>
+
+            <!-- 3. Quero guardar -->
+            <button
+              type="button"
+              class="group flex w-full items-center justify-between gap-3 p-3.5 text-left transition-colors hover:bg-muted/30 sm:flex-col sm:items-start sm:justify-between sm:p-4"
+              title="Definir ou editar meta de reserva do mês"
+              @click="openPlanDrawer"
             >
-              ~ {{ formatCurrency(freePerWeekAmount) }}/sem
-            </span>
-            <span v-else class="mt-1 text-[10px] sm:text-[11px] text-muted-foreground truncate">
-              Ajuste ganhos ou meta
-            </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
+                    Quero guardar
+                  </span>
+                  <Badge
+                    v-if="configuredSavings > 0"
+                    :variant="isSavingsPaid ? 'success' : 'warning'"
+                    class="px-1.5 py-0 text-[10px]"
+                  >
+                    {{ isSavingsPaid ? 'OK' : 'Meta' }}
+                  </Badge>
+                  <Pencil v-else class="h-3 w-3 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary" />
+                </div>
+                <span class="mt-0.5 block text-[11px] text-muted-foreground">
+                  {{
+                    configuredSavings > 0
+                      ? isSavingsPaid
+                        ? 'Já separado'
+                        : 'Ajustar meta'
+                      : 'Definir meta'
+                  }}
+                </span>
+              </div>
+
+              <div class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-primary">
+                {{ formatCurrency(configuredSavings) }}
+              </div>
+            </button>
           </div>
         </div>
       </CardContent>
 
-      <!-- Faixa discreta de Patrimônio Guardado (alinhada em 1 linha no mobile e na web) -->
+      <!-- Faixa discreta de Patrimônio Guardado -->
       <RouterLink
         v-if="myVaultAccounts.length > 0 || partnerSharedVaultAccounts.length > 0"
         to="/accounts"
@@ -1112,98 +1194,6 @@ async function handleDashboardDeleteRecurring() {
           <ChevronRight class="h-3.5 w-3.5 text-muted-foreground group-hover:translate-x-0.5 group-hover:text-emerald-600 transition-all" />
         </div>
       </RouterLink>
-    </Card>
-
-    <!-- QUADRO DISCRIMINADO DO CASAL (VALORES SEPARADOS, SEM MISTURAR) -->
-    <Card
-      v-if="hasPartner && coupleShareOverview && partnerOverview"
-      class="overflow-hidden border-primary/20 bg-card"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2.5 sm:px-5">
-        <div class="flex items-center gap-2">
-          <Users class="h-4 w-4 text-primary" />
-          <span class="text-xs font-semibold text-foreground">
-            Visão do Casal (Valores Separados por Pessoa)
-          </span>
-        </div>
-        <span class="text-[11px] text-muted-foreground">
-          Cada pessoa mantém sua renda e saldo separados
-        </span>
-      </div>
-
-      <CardContent class="p-4 sm:p-5">
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
-          <!-- Coluna 1: Você -->
-          <div class="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between border-b border-border/60 pb-2">
-              <span class="text-xs font-bold text-foreground">{{ myShortName }} (Você)</span>
-              <Badge variant="outline" class="text-[10px] px-1.5 py-0">Individual</Badge>
-            </div>
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Renda no mês</span>
-                <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(configuredIncome) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Suas contas</span>
-                <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(totalMonthBills) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Quero guardar</span>
-                <strong class="font-semibold tabular-nums text-primary">{{ formatCurrency(configuredSavings) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Livre no mês</span>
-                <strong
-                  class="font-bold tabular-nums"
-                  :class="freeToSpendAmount >= 0 ? 'text-emerald-600 dark:text-primary' : 'text-rose-600 dark:text-rose-400'"
-                >
-                  {{ formatCurrency(freeToSpendAmount) }}
-                </strong>
-              </div>
-            </div>
-            <div class="flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-              <span>Guardado em CDBs próprios</span>
-              <strong class="tabular-nums text-foreground">{{ formatCurrency(mySavedBalance) }}</strong>
-            </div>
-          </div>
-
-          <!-- Coluna 2: Par -->
-          <div class="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between border-b border-border/60 pb-2">
-              <span class="text-xs font-bold text-foreground">{{ partnerOverview.name }}</span>
-              <Badge variant="secondary" class="text-[10px] px-1.5 py-0">Seu par</Badge>
-            </div>
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Renda no mês</span>
-                <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(partnerOverview.monthlyIncome) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Contas no mês</span>
-                <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(partnerOverview.totalBillsShare) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Quero guardar</span>
-                <strong class="font-semibold tabular-nums text-primary">{{ formatCurrency(partnerOverview.savingsGoal) }}</strong>
-              </div>
-              <div>
-                <span class="text-[11px] text-muted-foreground block">Livre no mês</span>
-                <strong
-                  class="font-bold tabular-nums"
-                  :class="partnerOverview.freeBalance >= 0 ? 'text-emerald-600 dark:text-primary' : 'text-rose-600 dark:text-rose-400'"
-                >
-                  {{ formatCurrency(partnerOverview.freeBalance) }}
-                </strong>
-              </div>
-            </div>
-            <div class="flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
-              <span>Guardado em CDBs próprios</span>
-              <strong class="tabular-nums text-foreground">{{ formatCurrency(partnerOverview.savedInAccounts) }}</strong>
-            </div>
-          </div>
-        </div>
-      </CardContent>
     </Card>
 
     <!-- Banner de Resumo quando o mês já foi conferido -->
@@ -1310,13 +1300,62 @@ async function handleDashboardDeleteRecurring() {
       </div>
     </div>
 
-    <!-- 3. GRADE PRINCIPAL WEB: FALTA PAGAR | JÁ PAGUEI | INSIGHTS DAS FATURAS -->
-    <section
-      class="grid grid-cols-1 gap-5 md:grid-cols-2"
-      :class="hasScopedInvoiceInsights ? 'min-[1440px]:grid-cols-3' : ''"
-    >
+    <!-- SELETOR MOBILE: FALTA PAGAR vs JÁ PAGUEI (enxuga rolagem no celular; na Web ficam lado a lado) -->
+    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-1 md:hidden">
+      <button
+        type="button"
+        class="flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors"
+        :class="
+          mobileBillsTab === 'pending'
+            ? 'bg-primary text-primary-foreground shadow-2xs'
+            : 'text-muted-foreground hover:text-foreground'
+        "
+        @click="mobileBillsTab = 'pending'"
+      >
+        <span>Falta Pagar</span>
+        <span
+          class="rounded-full px-1.5 py-0.5 text-[10px]"
+          :class="
+            mobileBillsTab === 'pending'
+              ? 'bg-primary-foreground/20 text-primary-foreground'
+              : 'bg-muted text-muted-foreground'
+          "
+        >
+          {{ filteredPendingItems.length }}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors"
+        :class="
+          mobileBillsTab === 'paid'
+            ? 'bg-primary text-primary-foreground shadow-2xs'
+            : 'text-muted-foreground hover:text-foreground'
+        "
+        @click="mobileBillsTab = 'paid'"
+      >
+        <span>Já Paguei</span>
+        <span
+          class="rounded-full px-1.5 py-0.5 text-[10px]"
+          :class="
+            mobileBillsTab === 'paid'
+              ? 'bg-primary-foreground/20 text-primary-foreground'
+              : 'bg-muted text-muted-foreground'
+          "
+        >
+          {{ filteredPaidItems.length }}
+        </span>
+      </button>
+    </div>
+
+    <!-- 3. GRADE PRINCIPAL WEB: FALTA PAGAR | JÁ PAGUEI -->
+    <section class="grid grid-cols-1 gap-5 md:grid-cols-2">
       <!-- COLUNA 1: FALTA PAGAR -->
-      <Card class="flex flex-col">
+      <Card
+        class="flex-col"
+        :class="mobileBillsTab === 'pending' ? 'flex' : 'hidden md:flex'"
+      >
         <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
           <div class="flex items-center gap-2">
             <CardTitle class="text-sm font-semibold">Falta Pagar</CardTitle>
@@ -1446,7 +1485,10 @@ async function handleDashboardDeleteRecurring() {
       </Card>
 
       <!-- COLUNA 2: JÁ PAGUEI -->
-      <Card class="flex flex-col">
+      <Card
+        class="flex-col"
+        :class="mobileBillsTab === 'paid' ? 'flex' : 'hidden md:flex'"
+      >
         <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
           <div class="flex items-center gap-2">
             <CardTitle class="text-sm font-semibold">Já Paguei</CardTitle>
@@ -1454,6 +1496,15 @@ async function handleDashboardDeleteRecurring() {
             <Badge v-else variant="success">
               {{ filteredPaidItems.length }}
             </Badge>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+              title="Registrar compra pontual já paga"
+              @click="openAddDrawer('spot')"
+            >
+              <Plus class="h-3 w-3 text-primary" />
+              <span>Avulso</span>
+            </button>
           </div>
           <Skeleton v-if="loading && paidItems.length === 0" class="h-5 w-24" />
           <span v-else class="text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -1537,6 +1588,13 @@ async function handleDashboardDeleteRecurring() {
                       <Users class="h-2.5 w-2.5 text-primary" />
                       Casal
                     </Badge>
+                    <Badge
+                      v-if="item.kind === 'transaction' && item.categoryName"
+                      variant="secondary"
+                      class="text-[10px] px-1.5 py-0 font-medium shrink-0"
+                    >
+                      {{ item.categoryName }}
+                    </Badge>
                     <TruncatedText
                       v-if="paidSecondaryText(item)"
                       :text="paidSecondaryText(item)"
@@ -1568,34 +1626,74 @@ async function handleDashboardDeleteRecurring() {
                 >
                   <Undo2 class="h-3.5 w-3.5" />
                 </Button>
+
+                <Button
+                  v-else-if="item.kind === 'transaction' && isAddedByMe(item)"
+                  variant="ghost"
+                  size="xs"
+                  class="text-muted-foreground hover:text-destructive h-7 px-2"
+                  title="Excluir compra pontual"
+                  :disabled="dashboardStore.isActionLoading(item.id)"
+                  @click="handleRemovePaidSpot(item)"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </Button>
               </div>
             </li>
           </ul>
         </CardContent>
-      </Card>
 
-      <!-- COLUNA 3 (NA WEB AMPLA) / LINHA ABAIXO (EM TELAS MÉDIAS): INSIGHTS DAS FATURAS -->
-      <DashboardInvoiceInsights
-        v-if="hasScopedInvoiceInsights"
-        class="md:col-span-2 min-[1440px]:col-span-1"
-        :invoices="dashboardInvoices"
-        :reference-month="referenceMonth"
-        :scope-filter="scopeFilter"
-        :current-user-id="authStore.currentUserId"
-      />
+        <!-- Rodapé discreto para destrinchar compras pontuais por categoria -->
+        <RouterLink
+          v-if="filteredSpotPaidItems.length > 0"
+          to="/expenses"
+          class="group flex items-center justify-between gap-2 border-t border-border/70 bg-muted/25 px-4 py-2.5 text-xs transition-colors hover:bg-muted/50 sm:px-5"
+        >
+          <span class="flex items-center gap-1.5 font-medium text-muted-foreground group-hover:text-foreground">
+            <ShoppingBag class="h-3.5 w-3.5 text-primary" />
+            <span>
+              {{ filteredSpotPaidItems.length }}
+              {{ filteredSpotPaidItems.length === 1 ? 'compra pontual' : 'compras pontuais' }}
+              (<strong class="tabular-nums text-foreground">{{ formatCurrency(filteredSpotPaidTotal) }}</strong>)
+            </span>
+          </span>
+          <span class="inline-flex items-center gap-1 font-semibold text-primary">
+            <span>Destrinchar por categoria</span>
+            <ChevronRight class="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </RouterLink>
+      </Card>
     </section>
 
     <!-- ============================================================ -->
-    <!-- DRAWER 1: ADICIONAR CONTA FIXA, FATURA DE CARTÃO OU FINANCIAMENTO -->
+    <!-- DRAWER 1: COMPRA PONTUAL (JÁ PAGA), CONTA FIXA, FATURA OU FINANCIAMENTO -->
     <!-- ============================================================ -->
     <Sheet
       v-model:open="addDrawerOpen"
-      title="Adicionar conta ao mês"
-      description="Cadastre uma conta fixa, fatura de cartão (com valor variável por mês) ou financiamento."
+      :title="addMode === 'spot' ? 'Registrar compra pontual' : 'Adicionar gasto ao mês'"
+      :description="
+        addMode === 'spot'
+          ? 'Para gastos do dia a dia que você já pagou (dinheiro, Pix ou débito) e já quer abater do saldo livre.'
+          : 'Cadastre uma conta fixa, fatura de cartão (com valor variável por mês) ou financiamento.'
+      "
     >
       <form class="space-y-5" @submit.prevent="submitNewBill">
-        <!-- Seletor: Conta Fixa vs Fatura Cartão vs Financiamento/Parcela -->
-        <div class="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1">
+        <!-- Seletor: Compra Pontual vs Conta Fixa vs Fatura Cartão vs Financiamento -->
+        <div class="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1 sm:grid-cols-4">
+          <button
+            type="button"
+            class="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+            :class="
+              addMode === 'spot'
+                ? 'bg-background text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="switchAddMode('spot')"
+          >
+            <ShoppingBag class="h-3.5 w-3.5 text-primary" />
+            <span>Compra Pontual</span>
+          </button>
+
           <button
             type="button"
             class="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
@@ -1637,6 +1735,29 @@ async function handleDashboardDeleteRecurring() {
             <Car class="h-3.5 w-3.5" />
             <span>Financiamento</span>
           </button>
+        </div>
+
+        <!-- Sugestões de 1 toque para Compra Pontual -->
+        <div v-if="addMode === 'spot'" class="space-y-1.5">
+          <span class="block text-[11px] font-medium text-muted-foreground">
+            Sugestões rápidas:
+          </span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="preset in QUICK_SPOT_PRESETS"
+              :key="preset"
+              type="button"
+              class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+              :class="
+                billName === preset
+                  ? 'border-primary bg-primary/10 text-primary font-semibold'
+                  : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+              "
+              @click="billName = preset"
+            >
+              {{ preset }}
+            </button>
+          </div>
         </div>
 
         <!-- Se for Fatura de Cartão: seleciona um cartão cadastrado (idempotente por cartão + mês) ou cria um novo -->
@@ -1759,15 +1880,23 @@ async function handleDashboardDeleteRecurring() {
 
         <div v-if="addMode !== 'card_invoice'" class="space-y-1.5">
           <label class="text-xs font-medium text-foreground">
-            {{ addMode === 'recurring' ? 'Nome da conta' : 'Nome do financiamento / parcela' }}
+            {{
+              addMode === 'spot'
+                ? 'O que você comprou?'
+                : addMode === 'recurring'
+                  ? 'Nome da conta'
+                  : 'Nome do financiamento / parcela'
+            }}
           </label>
           <input
             v-model="billName"
             type="text"
             :placeholder="
-              addMode === 'recurring'
-                ? 'Ex: Luz, Internet, Condomínio, Aluguel...'
-                : 'Ex: Financiamento Carro, Parcela Casa...'
+              addMode === 'spot'
+                ? 'Ex: Pão na padaria, Feira, Farmácia...'
+                : addMode === 'recurring'
+                  ? 'Ex: Luz, Internet, Condomínio, Aluguel...'
+                  : 'Ex: Financiamento Carro, Parcela Casa...'
             "
             required
             class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -1777,16 +1906,27 @@ async function handleDashboardDeleteRecurring() {
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label class="text-xs font-medium text-foreground">
-              Valor no mês
+              {{ addMode === 'spot' ? 'Valor pago' : 'Valor no mês' }}
             </label>
             <CurrencyInput
               v-model="billAmount"
-              placeholder="150,00"
+              :placeholder="addMode === 'spot' ? '15,00' : '150,00'"
               required
             />
           </div>
 
-          <div class="space-y-1.5">
+          <div v-if="addMode === 'spot'" class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">
+              Data da compra
+            </label>
+            <input
+              v-model="spotDate"
+              type="date"
+              class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div v-else class="space-y-1.5">
             <label class="text-xs font-medium text-foreground">
               Dia do vencimento
             </label>
@@ -1799,6 +1939,39 @@ async function handleDashboardDeleteRecurring() {
               class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
+        </div>
+
+        <!-- Seleção de Categoria nas Compras Pontuais -->
+        <div v-if="addMode === 'spot' && expenseCategories.length > 0" class="space-y-2">
+          <label class="text-xs font-medium text-foreground">
+            Categoria do gasto
+          </label>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="cat in quickCategoryChips"
+              :key="cat.id"
+              type="button"
+              class="rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+              :class="
+                spotCategoryId === cat.id
+                  ? 'border-primary bg-primary/15 text-primary font-semibold'
+                  : 'border-border bg-muted/35 text-muted-foreground hover:text-foreground'
+              "
+              @click="spotCategoryId = cat.id; spotCategoryManual = true"
+            >
+              {{ cat.name }}
+            </button>
+          </div>
+          <select
+            v-model="spotCategoryId"
+            class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            @change="spotCategoryManual = true"
+          >
+            <option value="">Escolher automaticamente ou todas as categorias...</option>
+            <option v-for="cat in expenseCategories" :key="cat.id" :value="cat.id">
+              {{ cat.name }}
+            </option>
+          </select>
         </div>
 
         <div v-if="addMode === 'debt'" class="space-y-1.5">
@@ -1842,7 +2015,13 @@ async function handleDashboardDeleteRecurring() {
             Cancelar
           </Button>
           <Button type="submit" :disabled="submitting">
-            {{ submitting ? 'Salvando...' : 'Salvar no mês' }}
+            {{
+              submitting
+                ? 'Salvando...'
+                : addMode === 'spot'
+                  ? 'Registrar gasto pago'
+                  : 'Salvar no mês'
+            }}
           </Button>
         </div>
       </form>
@@ -1989,15 +2168,53 @@ async function handleDashboardDeleteRecurring() {
       :title="
         itemDrawerMode === 'pay'
           ? `Pagar ${selectedItem?.title ?? 'conta'}`
-          : `Valor de ${selectedItem?.title ?? 'conta'} em ${periodLabel}`
+          : selectedItem?.kind === 'transaction'
+            ? `Editar ${selectedItem?.title ?? 'gasto'}`
+            : `Valor de ${selectedItem?.title ?? 'conta'} em ${periodLabel}`
       "
       :description="
         itemDrawerMode === 'pay'
           ? 'Confirme o valor exato da fatura/boleto deste mês para dar baixa.'
-          : 'Altere o valor apenas para este mês (os demais meses continuam com o valor base).'
+          : selectedItem?.kind === 'transaction'
+            ? 'Ajuste a descrição ou o valor deste lançamento no mês.'
+            : 'Altere o valor apenas para este mês (os demais meses continuam com o valor base).'
       "
     >
       <form class="space-y-5" @submit.prevent="handleConfirmItemDrawer(false)">
+        <div
+          v-if="itemDrawerMode === 'edit' && selectedItem?.kind === 'transaction'"
+          class="space-y-1.5"
+        >
+          <label class="text-xs font-medium text-foreground">
+            Descrição
+          </label>
+          <input
+            v-model="selectedItemTitle"
+            type="text"
+            maxlength="140"
+            required
+            class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+
+        <div
+          v-if="itemDrawerMode === 'edit' && selectedItem?.kind === 'transaction' && expenseCategories.length > 0"
+          class="space-y-1.5"
+        >
+          <label class="text-xs font-medium text-foreground">
+            Categoria
+          </label>
+          <select
+            v-model="selectedItemCategoryId"
+            class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="">Sem categoria definida</option>
+            <option v-for="cat in expenseCategories" :key="cat.id" :value="cat.id">
+              {{ cat.name }}
+            </option>
+          </select>
+        </div>
+
         <div class="space-y-1.5">
           <label class="text-xs font-medium text-foreground">
             Valor em {{ periodLabel }}
@@ -2007,7 +2224,7 @@ async function handleDashboardDeleteRecurring() {
             placeholder="0,00"
             required
           />
-          <p class="text-[11px] text-muted-foreground">
+          <p v-if="selectedItem?.kind !== 'transaction'" class="text-[11px] text-muted-foreground">
             Se a conta veio diferente neste mês (ex: Luz, Água), digite o valor real aqui sem afetar os outros meses.
           </p>
         </div>
@@ -2175,6 +2392,123 @@ async function handleDashboardDeleteRecurring() {
             Cancelar
           </Button>
         </div>
+      </div>
+    </Sheet>
+
+    <!-- ============================================================ -->
+    <!-- DRAWER 7: COMPARATIVO SEPARADO DO CASAL (SEM POLUIR A HOME) -->
+    <!-- ============================================================ -->
+    <Sheet
+      v-if="hasPartner"
+      :open="coupleDrawerOpen"
+      :title="`Comparativo do Casal · ${periodLabel}`"
+      description="Cada pessoa mantém sua renda, suas metas e seu saldo separados."
+      @update:open="coupleDrawerOpen = $event"
+    >
+      <div class="space-y-4">
+        <div
+          v-if="!coupleShareOverview || !partnerOverview"
+          class="rounded-xl border border-border bg-muted/30 p-4 text-center space-y-3"
+        >
+          <p class="text-sm font-semibold text-foreground">
+            Visão compartilhada ainda desativada
+          </p>
+          <p class="text-xs text-muted-foreground">
+            Ative abaixo para visualizar lado a lado o resumo mensal seu e de {{ partnerShortName }} sem misturar os saldos individuais.
+          </p>
+          <Button size="sm" :disabled="togglingCoupleOverview" @click="toggleCoupleOverview">
+            <Users class="mr-1.5 h-4 w-4" />
+            {{ togglingCoupleOverview ? 'Ativando...' : 'Habilitar visão do casal' }}
+          </Button>
+        </div>
+
+        <template v-else>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <!-- Você -->
+            <div class="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between border-b border-border/60 pb-2">
+                <span class="text-xs font-bold text-foreground">{{ myShortName }} (Você)</span>
+                <Badge variant="outline" class="text-[10px] px-1.5 py-0">Individual</Badge>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Renda do mês</span>
+                  <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(configuredIncome) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Suas contas</span>
+                  <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(totalMonthBills) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Quero guardar</span>
+                  <strong class="font-semibold tabular-nums text-primary">{{ formatCurrency(configuredSavings) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Livre no mês</span>
+                  <strong
+                    class="font-bold tabular-nums"
+                    :class="freeToSpendAmount >= 0 ? 'text-emerald-600 dark:text-primary' : 'text-rose-600 dark:text-rose-400'"
+                  >
+                    {{ formatCurrency(freeToSpendAmount) }}
+                  </strong>
+                </div>
+              </div>
+              <div class="flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                <span>Guardado em CDBs próprios</span>
+                <strong class="tabular-nums text-foreground">{{ formatCurrency(mySavedBalance) }}</strong>
+              </div>
+            </div>
+
+            <!-- Seu par -->
+            <div class="rounded-xl border border-border bg-background p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between border-b border-border/60 pb-2">
+                <span class="text-xs font-bold text-foreground">{{ partnerOverview.name }}</span>
+                <Badge variant="secondary" class="text-[10px] px-1.5 py-0">Seu par</Badge>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Renda do mês</span>
+                  <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(partnerOverview.monthlyIncome) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Contas do mês</span>
+                  <strong class="font-semibold tabular-nums text-foreground">{{ formatCurrency(partnerOverview.totalBillsShare) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Quero guardar</span>
+                  <strong class="font-semibold tabular-nums text-primary">{{ formatCurrency(partnerOverview.savingsGoal) }}</strong>
+                </div>
+                <div>
+                  <span class="text-[11px] text-muted-foreground block">Livre no mês</span>
+                  <strong
+                    class="font-bold tabular-nums"
+                    :class="partnerOverview.freeBalance >= 0 ? 'text-emerald-600 dark:text-primary' : 'text-rose-600 dark:text-rose-400'"
+                  >
+                    {{ formatCurrency(partnerOverview.freeBalance) }}
+                  </strong>
+                </div>
+              </div>
+              <div class="flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                <span>Guardado em CDBs próprios</span>
+                <strong class="tabular-nums text-foreground">{{ formatCurrency(partnerOverview.savedInAccounts) }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between border-t border-border pt-3">
+            <button
+              type="button"
+              class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+              :disabled="togglingCoupleOverview"
+              @click="toggleCoupleOverview"
+            >
+              Ocultar compartilhamento do resumo
+            </button>
+            <Button variant="outline" size="sm" @click="coupleDrawerOpen = false">
+              Fechar
+            </Button>
+          </div>
+        </template>
       </div>
     </Sheet>
   </div>

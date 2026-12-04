@@ -3,7 +3,13 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { db } from '../database'
 import { accounts, cards, categories, debtPayments, transactions } from '../database/schema'
 import { badRequest } from './auth'
-import { assertUserBelongsToFamily, getPublicUsersMap } from './household'
+import { roundMoney } from './billing'
+import {
+  assertPersonInSameHousehold,
+  assertUserBelongsToFamily,
+  getHouseholdVisibility,
+  getPublicUsersMap,
+} from './household'
 import {
   findOneLinkableAccount,
   findOneLinkableCard,
@@ -159,8 +165,47 @@ export interface CreateTxPayload {
   kind?: string
   installmentNumber?: number
   installmentTotal?: number
+  paidByUserId?: string
   isShared?: boolean
   notes?: string
+}
+
+const QUICK_EXPENSE_CATEGORY_HINTS: Array<{ categoryName: string; keywords: string[] }> = [
+  {
+    categoryName: 'Alimentação',
+    keywords: ['pão', 'pao', 'padaria', 'lanche', 'café', 'cafe', 'almoço', 'almoco', 'jantar', 'açaí', 'acai', 'sorvete', 'pizza', 'hambúrguer', 'hamburguer'],
+  },
+  {
+    categoryName: 'Supermercado',
+    keywords: ['mercado', 'supermercado', 'feira', 'açougue', 'acougue', 'hortifruti'],
+  },
+  {
+    categoryName: 'Farmácia',
+    keywords: ['farmácia', 'farmacia', 'remédio', 'remedio', 'drogaria'],
+  },
+  {
+    categoryName: 'Transporte',
+    keywords: ['uber', '99', 'táxi', 'taxi', 'pedágio', 'pedagio', 'estacionamento', 'metrô', 'metro', 'ônibus', 'onibus'],
+  },
+  {
+    categoryName: 'Combustível',
+    keywords: ['gasolina', 'etanol', 'combustível', 'combustivel', 'posto'],
+  },
+]
+
+async function inferExpenseCategoryId(description: string): Promise<string | null> {
+  const lower = description.toLowerCase().trim()
+  for (const rule of QUICK_EXPENSE_CATEGORY_HINTS) {
+    if (rule.keywords.some((kw) => lower.includes(kw))) {
+      const [found] = await db
+        .select({ id: categories.id })
+        .from(categories)
+        .where(eq(categories.name, rule.categoryName))
+        .limit(1)
+      if (found) return found.id
+    }
+  }
+  return null
 }
 
 export async function createTransactionByType(
@@ -172,12 +217,19 @@ export async function createTransactionByType(
     badRequest('Use POST /transactions/expense/debt para dívidas sem conta ou cartão')
   }
 
-  if (dto.familyId) {
-    await assertUserBelongsToFamily(userId, dto.familyId)
+  if (!dto.description || !dto.description.trim()) {
+    badRequest('Informe a descrição do lançamento')
   }
 
-  if (!dto.accountId && !dto.cardId) {
-    badRequest('Informe accountId ou cardId na transação')
+  const numericAmount = roundMoney(Number(dto.amount))
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    badRequest('Informe um valor válido maior que zero')
+  }
+
+  const visibility = await getHouseholdVisibility(userId)
+
+  if (dto.familyId) {
+    await assertUserBelongsToFamily(userId, dto.familyId)
   }
 
   if (dto.accountId && dto.cardId) {
@@ -199,25 +251,46 @@ export async function createTransactionByType(
     await findOneLinkableCard(userId, dto.cardId)
   }
 
-  if (dto.categoryId) {
-    const cat = await findOneVisibleCategory(userId, dto.categoryId)
+  let resolvedCategoryId = dto.categoryId ?? null
+  if (resolvedCategoryId) {
+    const cat = await findOneVisibleCategory(userId, resolvedCategoryId)
     if (cat.type !== type) {
       badRequest('Tipo da categoria incompatível com a transação')
     }
+  } else if (type === 'expense') {
+    resolvedCategoryId = await inferExpenseCategoryId(dto.description)
+  }
+
+  const effectiveStatus = dto.status ?? 'pending'
+  const isPaidNow = effectiveStatus === 'cleared' || effectiveStatus === 'paid' || Boolean(dto.paidAt)
+
+  let resolvedPaidByUserId: string | null = null
+  if (dto.paidByUserId) {
+    await assertPersonInSameHousehold(userId, dto.paidByUserId)
+    resolvedPaidByUserId = dto.paidByUserId
+  } else if (isPaidNow) {
+    resolvedPaidByUserId = userId
   }
 
   const now = new Date().toISOString()
+  const occurredIso = dto.occurredAt ? new Date(dto.occurredAt).toISOString() : now
+  const effectiveRefMonth =
+    dto.referenceMonth && /^\d{4}-\d{2}$/.test(dto.referenceMonth)
+      ? dto.referenceMonth
+      : occurredIso.slice(0, 7)
+
   const id = randomUUID()
   const row: typeof transactions.$inferInsert = {
     id,
     type,
-    amount: Number(dto.amount),
+    amount: numericAmount,
     description: dto.description.trim(),
-    occurredAt: new Date(dto.occurredAt).toISOString(),
+    occurredAt: occurredIso,
     dueDate: dto.dueDate ? new Date(dto.dueDate).toISOString().slice(0, 10) : null,
-    paidAt: dto.paidAt ? new Date(dto.paidAt).toISOString() : null,
-    referenceMonth: dto.referenceMonth ?? null,
-    status: dto.status ?? 'pending',
+    paidAt: dto.paidAt ? new Date(dto.paidAt).toISOString() : isPaidNow ? now : null,
+    paidByUserId: resolvedPaidByUserId,
+    referenceMonth: effectiveRefMonth,
+    status: effectiveStatus,
     kind: dto.kind ?? null,
     debtCategory: null,
     installmentNumber: dto.installmentNumber ?? null,
@@ -227,8 +300,8 @@ export async function createTransactionByType(
     userId,
     accountId: dto.accountId ?? null,
     cardId: dto.cardId ?? null,
-    categoryId: dto.categoryId ?? null,
-    familyId: dto.familyId ?? null,
+    categoryId: resolvedCategoryId,
+    familyId: dto.familyId ?? visibility.familyId,
     createdAt: now,
     updatedAt: now,
   }

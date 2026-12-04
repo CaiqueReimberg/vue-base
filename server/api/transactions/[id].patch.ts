@@ -4,6 +4,7 @@ import { getRouterParam, readBody } from 'h3'
 import { db } from '../../database'
 import { debtPayments, transactions } from '../../database/schema'
 import { badRequest, notFound, requireAuthUser } from '../../utils/auth'
+import { roundMoney } from '../../utils/billing'
 import {
   assertPersonInSameHousehold,
   assertUserBelongsToFamily,
@@ -101,10 +102,6 @@ export default defineEventHandler(async (event) => {
     badRequest('Lançamentos de dívida são sempre gastos')
   }
 
-  if (!isDebt && !nextAccountId && !nextCardId) {
-    badRequest('A transação precisa de accountId ou cardId')
-  }
-
   if (nextType === 'income' && nextCardId) {
     badRequest('Entradas não podem ser vinculadas a cartão')
   }
@@ -146,8 +143,18 @@ export default defineEventHandler(async (event) => {
     updates.debtCategory = null
   }
 
-  if (body.amount !== undefined) updates.amount = Number(body.amount)
-  if (body.description !== undefined) updates.description = body.description.trim()
+  if (body.amount !== undefined) {
+    const num = roundMoney(Number(body.amount))
+    if (!Number.isFinite(num) || num <= 0) {
+      badRequest('Informe um valor válido maior que zero')
+    }
+    updates.amount = num
+  }
+  if (body.description !== undefined) {
+    const cleanDesc = body.description.trim()
+    if (!cleanDesc) badRequest('Informe a descrição do lançamento')
+    updates.description = cleanDesc
+  }
   if (body.occurredAt !== undefined) updates.occurredAt = new Date(body.occurredAt).toISOString()
   if (body.dueDate !== undefined) {
     updates.dueDate = body.dueDate ? new Date(body.dueDate).toISOString().slice(0, 10) : null

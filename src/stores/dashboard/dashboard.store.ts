@@ -84,6 +84,8 @@ export interface DashboardPaidItem {
   owner?: PublicOwner | null
   canUnmarkPaid: boolean
   isShared?: boolean
+  categoryId?: string | null
+  categoryName?: string | null
 }
 
 export interface DashboardState {
@@ -213,7 +215,7 @@ function transactionSourceLabel(tx: Transaction): string {
   if (tx.card?.name) return `Cartão ${tx.card.name}`
   if (tx.account?.name) return `Conta ${tx.account.name}`
   if (tx.kind === 'debt') return 'Dívida / Financiamento'
-  return 'Movimentação'
+  return tx.type === 'expense' ? 'Compra pontual' : 'Movimentação'
 }
 
 function mapRecentTransaction(tx: Transaction): DashboardRecentTransaction {
@@ -545,6 +547,8 @@ export const useDashboardStore = defineStore('dashboard', {
           owner: tx.owner ?? null,
           canUnmarkPaid: tx.kind === 'debt',
           isShared: Boolean(tx.isShared),
+          categoryId: tx.category?.id ?? null,
+          categoryName: tx.category?.name ?? null,
         })
       }
 
@@ -781,6 +785,8 @@ export const useDashboardStore = defineStore('dashboard', {
     async updateItemMonthAmount(
       item: DashboardPendingItem | DashboardPaidItem,
       amount: number,
+      newTitle?: string,
+      categoryId?: string | null,
     ) {
       if (this.actionLoadingIds.includes(item.id)) return
       this.actionLoadingIds.push(item.id)
@@ -797,7 +803,12 @@ export const useDashboardStore = defineStore('dashboard', {
             amount,
           })
         } else if (item.kind === 'transaction') {
-          await transactionsApi.update(item.referenceId, { amount })
+          const cleanTitle = newTitle?.trim()
+          await transactionsApi.update(item.referenceId, {
+            amount,
+            ...(cleanTitle ? { description: cleanTitle } : {}),
+            ...(categoryId !== undefined ? { categoryId: categoryId || null } : {}),
+          })
         }
         await this.fetchSummary(this.referenceMonth)
       } finally {
@@ -858,6 +869,18 @@ export const useDashboardStore = defineStore('dashboard', {
         } else if (item.kind === 'transaction') {
           await transactionsApi.delete(item.referenceId)
         }
+        await this.fetchSummary(this.referenceMonth)
+      } finally {
+        this.actionLoadingIds = this.actionLoadingIds.filter((id) => id !== item.id)
+      }
+    },
+
+    async removePaidTransaction(item: DashboardPaidItem) {
+      if (item.kind !== 'transaction') return
+      if (this.actionLoadingIds.includes(item.id)) return
+      this.actionLoadingIds.push(item.id)
+      try {
+        await transactionsApi.delete(item.referenceId)
         await this.fetchSummary(this.referenceMonth)
       } finally {
         this.actionLoadingIds = this.actionLoadingIds.filter((id) => id !== item.id)

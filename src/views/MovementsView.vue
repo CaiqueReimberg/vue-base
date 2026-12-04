@@ -201,7 +201,7 @@ async function openEditForm(movement: Movement) {
       accountId.value = accountOptions.value[0]?.id ?? ''
     } else {
       paymentSource.value = 'account'
-      accountId.value = full.account?.id ?? accountOptions.value[0]?.id ?? ''
+      accountId.value = full.account?.id ?? ''
       cardId.value = cardOptions.value[0]?.id ?? ''
     }
     occurredAt.value = isoToDateInput(full.occurredAt)
@@ -223,7 +223,7 @@ async function openEditForm(movement: Movement) {
       accountId.value = accountOptions.value[0]?.id ?? ''
     } else {
       paymentSource.value = 'account'
-      accountId.value = movement.account?.id ?? accountOptions.value[0]?.id ?? ''
+      accountId.value = movement.account?.id ?? ''
       cardId.value = cardOptions.value[0]?.id ?? ''
     }
     occurredAt.value = isoToDateInput(movement.occurredAt)
@@ -286,7 +286,7 @@ function validateForm() {
       formError.value = 'Selecione um cartão.'
       return false
     }
-  } else if (!accountId.value) {
+  } else if (!accountId.value && !isEditing.value) {
     formError.value = 'Selecione uma conta.'
     return false
   }
@@ -337,7 +337,7 @@ function buildTransactionPayload(): TransactionCreateInput {
   if (paymentSource.value === 'card') {
     return { ...base, cardId: cardId.value }
   }
-  return { ...base, accountId: accountId.value }
+  return accountId.value ? { ...base, accountId: accountId.value } : base
 }
 
 async function submitForm() {

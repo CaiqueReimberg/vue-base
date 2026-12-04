@@ -124,6 +124,8 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
 
   if (path.startsWith('/incomes')) {
     items.push({ label: 'Entradas do Mês' })
+  } else if (path.startsWith('/expenses')) {
+    items.push({ label: 'Gastos Pontuais' })
   } else if (path.startsWith('/debts')) {
     items.push({ label: 'Financiamentos & Parcelas' })
   } else if (path.startsWith('/invoices')) {

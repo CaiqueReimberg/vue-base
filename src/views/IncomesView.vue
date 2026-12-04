@@ -211,7 +211,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-6">
+  <div class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
     <!-- Cabeçalho com seletor de mês e botão rápido -->
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">

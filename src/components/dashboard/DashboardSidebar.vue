@@ -26,6 +26,7 @@ import {
   PiggyBank,
   Scale,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
   Sun,
   TrendingUp,
@@ -104,6 +105,7 @@ const rawNavGroups: NavGroup[] = [
     items: [
       { to: '/', label: 'Início (Mês)', icon: LayoutDashboard, exact: true, moduleKey: null, requireInvoiceFlag: false, requireAdmin: false },
       { to: '/incomes', label: 'Entradas do Mês', icon: TrendingUp, exact: false, moduleKey: null, requireInvoiceFlag: false, requireAdmin: false },
+      { to: '/expenses', label: 'Gastos Pontuais', icon: ShoppingBag, exact: false, moduleKey: null, requireInvoiceFlag: false, requireAdmin: false },
       { to: '/agenda', label: 'Agenda de Vencimentos', icon: CalendarDays, exact: false, moduleKey: 'agenda', requireInvoiceFlag: false, requireAdmin: false },
       { to: '/notifications', label: 'Avisos no Telegram', icon: BellRing, exact: false, moduleKey: 'telegram', requireInvoiceFlag: false, requireTelegramFlag: true, requireAdmin: false },
     ],
@@ -210,6 +212,7 @@ function syncContextWithPath(path: string) {
   } else if (
     path === '/' ||
     path.startsWith('/incomes') ||
+    path.startsWith('/expenses') ||
     path.startsWith('/agenda') ||
     path.startsWith('/notifications') ||
     path.startsWith('/monthly-control') ||

@@ -60,13 +60,21 @@ export interface TransactionCreateInput {
   occurredAt: string
   accountId?: string
   cardId?: string
+  categoryId?: string
+  referenceMonth?: string
+  status?: 'pending' | 'cleared' | 'paid'
+  paidAt?: string
+  paidByUserId?: string
+  kind?: TransactionKind
   isShared?: boolean
+  notes?: string
 }
 
 export interface TransactionUpdateInput {
   type?: TransactionType
   accountId?: string
   cardId?: string
+  categoryId?: string | null
   amount?: number
   description?: string
   occurredAt?: string
