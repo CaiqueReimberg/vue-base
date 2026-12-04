@@ -423,7 +423,7 @@ function handleLogout() {
               class="flex flex-col justify-between gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:flex-row sm:items-center"
             >
               <div class="min-w-0">
-                <span class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span class="text-[10px] font-semibold text-muted-foreground">
                   Vinculado a
                 </span>
                 <p class="text-sm font-bold text-foreground truncate">

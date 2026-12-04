@@ -324,7 +324,7 @@ async function confirmRemove() {
             <div>
               <div class="flex items-center gap-1.5">
                 <PiggyBank class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <span class="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                <span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   Seu patrimônio guardado
                 </span>
               </div>

@@ -4,6 +4,10 @@ module.exports = {
   content: ['./src/**/*.{vue,js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["'Instrument Sans'", 'system-ui', 'sans-serif'],
+        display: ["'Bricolage Grotesque'", "'Instrument Sans'", 'sans-serif'],
+      },
       colors: {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
@@ -11,6 +15,11 @@ module.exports = {
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         sidebar: 'hsl(var(--sidebar))',
+        month: {
+          DEFAULT: 'hsl(var(--month-panel) / <alpha-value>)',
+          negative: 'hsl(var(--month-panel-negative) / <alpha-value>)',
+          foreground: 'hsl(var(--month-foreground) / <alpha-value>)',
+        },
         primary: {
           DEFAULT: 'hsl(var(--primary))',
           foreground: 'hsl(var(--primary-foreground))',

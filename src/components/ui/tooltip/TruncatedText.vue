@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 
+// Dois nós raiz (texto + Teleport): repassa class e demais atributos ao texto
+defineOptions({ inheritAttrs: false })
+
 const props = withDefaults(
   defineProps<{
     text: string
@@ -52,6 +55,7 @@ onBeforeUnmount(() => {
   <component
     :is="tag"
     ref="textRef"
+    v-bind="$attrs"
     class="truncate"
     :title="props.text"
     @mouseenter="checkAndShow"

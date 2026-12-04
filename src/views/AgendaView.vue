@@ -782,7 +782,7 @@ onMounted(() => loadMonth(currentReferenceMonth()))
       <!-- Seção para contas cadastradas sem dia fixo de vencimento -->
       <Card v-if="undatedEvents.length > 0">
         <CardHeader class="border-b border-border py-3 px-4 sm:px-5">
-          <CardTitle class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <CardTitle class="text-xs font-semibold text-muted-foreground">
             Sem dia fixo de vencimento ({{ undatedEvents.length }})
           </CardTitle>
         </CardHeader>

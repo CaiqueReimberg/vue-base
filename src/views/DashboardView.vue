@@ -12,6 +12,9 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Sheet } from '@/components/ui/sheet'
 import { CurrencyInput } from '@/components/ui/currency-input'
+import { Segmented } from '@/components/ui/segmented'
+import { DateTile } from '@/components/ui/date-tile'
+import MonthSummary from '@/components/dashboard/MonthSummary.vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import TruncatedText from '@/components/ui/tooltip/TruncatedText.vue'
 import PremiumOnboarding from '@/components/dashboard/PremiumOnboarding.vue'
@@ -49,7 +52,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Flag,
   GraduationCap,
   Home,
   Landmark,
@@ -60,12 +62,10 @@ import {
   Receipt,
   Repeat,
   ShoppingBag,
-  Sparkles,
   Trash2,
   TrendingUp,
   Undo2,
   Users,
-  Wallet,
 } from 'lucide-vue-next'
 
 const dashboardStore = useDashboardStore()
@@ -298,8 +298,6 @@ function pendingSecondaryText(item: DashboardPendingItem): string {
   if (owner) parts.push(`De ${owner}`)
   if (item.kind === 'savings') {
     parts.push('Meta de reserva do mês')
-  } else if (item.dueDay && item.status === 'pending') {
-    parts.push(item.statusLabel)
   } else if (!item.dueDay && item.subtitle) {
     parts.push(item.subtitle)
   }
@@ -354,6 +352,27 @@ const myOwnPaidBills = computed(() =>
       ((isAddedByMe(i) && !isMyBillPaidByPartner(i)) || isExternalPaidByMe(i)),
   ),
 )
+
+const myPaidBillsTotal = computed(() => myOwnPaidBills.value.reduce((s, i) => s + i.amount, 0))
+const myPendingBillsTotal = computed(() =>
+  myOwnPendingBills.value.reduce((s, i) => s + i.amount, 0),
+)
+
+const dueMonthLabel = computed(() => {
+  const [year, month] = (referenceMonth.value || '').split('-').map(Number)
+  if (!year || !month) return ''
+  return new Date(year, month - 1, 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')
+})
+
+const scopeOptions = computed(() => [
+  { value: 'individual', label: 'Individual' },
+  { value: 'shared', label: 'Casal', icon: Users, count: sharedItemsCount.value || undefined },
+])
+
+const billsTabOptions = computed(() => [
+  { value: 'pending', label: 'Falta pagar', count: filteredPendingItems.value.length },
+  { value: 'paid', label: 'Já paguei', count: filteredPaidItems.value.length },
+])
 
 const baseConfiguredIncome = computed(
   () => monthlyPlan.value?.baseMonthlyIncome ?? monthlyPlan.value?.monthlyIncome ?? 0,
@@ -978,192 +997,28 @@ async function handleDashboardDeleteRecurring() {
       @open-add-bill="openAddDrawer('recurring')"
     />
 
-    <!-- 1. RESUMO DO MÊS: PROTAGONISMO NO LIVRE PRA GASTAR + EQUAÇÃO ENXUTA -->
-    <Card class="overflow-hidden border-primary/25 shadow-sm">
-      <div class="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5 sm:px-5">
-        <div class="flex min-w-0 items-center gap-2">
-          <Sparkles class="h-4 w-4 shrink-0 text-primary" />
-          <span class="truncate text-xs font-semibold uppercase tracking-wider text-foreground">
-            {{ hasPartner ? `Seu Orçamento (${myShortName})` : 'Resumo do Mês' }}
-          </span>
-        </div>
-
-        <div class="flex shrink-0 items-center gap-1">
-          <Button
-            v-if="hasPartner"
-            type="button"
-            variant="ghost"
-            size="xs"
-            class="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            @click="coupleDrawerOpen = true"
-          >
-            <Users class="h-3.5 w-3.5 text-primary" />
-            <span>Comparativo casal</span>
-          </Button>
-
-          <Button
-            v-if="configuredIncome > 0 && endOfMonthLeftover == null"
-            variant="ghost"
-            size="xs"
-            class="gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            title="Registrar quanto sobrou no fim do mês"
-            @click="openCheckinDrawer"
-          >
-            <Flag class="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-            <span>Fechar mês</span>
-          </Button>
-        </div>
-      </div>
-
-      <CardContent class="p-3.5 sm:p-5">
-        <div v-if="loading && pendingItems.length === 0 && paidItems.length === 0" class="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <Skeleton class="h-24 rounded-xl lg:col-span-5" />
-          <Skeleton class="h-24 rounded-xl lg:col-span-7" />
-        </div>
-
-        <div v-else class="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-stretch">
-          <!-- Protagonista: Livre pra gastar -->
-          <div
-            class="flex flex-col justify-between rounded-xl border p-4 sm:p-5 lg:col-span-5 transition-colors"
-            :class="
-              freeToSpendAmount >= 0
-                ? 'border-emerald-500/35 bg-emerald-500/[0.06] dark:border-primary/35 dark:bg-primary/[0.07]'
-                : 'border-rose-500/35 bg-rose-500/[0.05] dark:border-rose-400/30 dark:bg-background'
-            "
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Livre pra gastar
-              </span>
-              <span
-                v-if="freeToSpendAmount > 0"
-                class="rounded-full border border-emerald-500/25 bg-background/80 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:border-primary/30 dark:text-primary"
-              >
-                ~ {{ formatCurrency(freePerWeekAmount) }} / sem
-              </span>
-              <Wallet
-                v-else
-                class="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400"
-              />
-            </div>
-
-            <div class="mt-2 flex items-baseline justify-between gap-2">
-              <div
-                class="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums"
-                :class="
-                  freeToSpendAmount >= 0
-                    ? 'text-emerald-700 dark:text-primary'
-                    : 'text-rose-600 dark:text-rose-400'
-                "
-              >
-                {{ formatCurrency(freeToSpendAmount) }}
-              </div>
-            </div>
-
-            <p class="mt-1.5 text-[11px] text-muted-foreground">
-              <template v-if="freeToSpendAmount >= 0">
-                Saldo livre após descontar suas contas e sua meta de reserva
-              </template>
-              <template v-else>
-                Suas contas e reserva superam a renda atual deste mês
-              </template>
-            </p>
-          </div>
-
-          <!-- Pilares de apoio: Renda · Contas · Guardar (linhas limpas no celular, 3 colunas na Web) -->
-          <div class="grid grid-cols-1 divide-y divide-border/70 rounded-xl border border-border bg-background sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:col-span-7">
-            <!-- 1. Renda -->
-            <div class="flex items-center justify-between gap-3 p-3.5 sm:flex-col sm:items-start sm:justify-between sm:p-4">
-              <div class="min-w-0">
-                <span class="block text-xs font-medium text-muted-foreground">
-                  Renda do mês
-                </span>
-                <RouterLink
-                  v-if="incomesEntriesCount > 0"
-                  to="/incomes"
-                  class="mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-emerald-700 hover:underline dark:text-emerald-300"
-                >
-                  <span>{{ incomesEntriesCount }} {{ incomesEntriesCount === 1 ? 'entrada' : 'entradas' }} · Ver</span>
-                  <ChevronRight class="h-3 w-3 shrink-0" />
-                </RouterLink>
-                <button
-                  v-else
-                  type="button"
-                  class="mt-0.5 block text-left text-[11px] text-muted-foreground hover:text-primary transition-colors"
-                  @click="incomeSheetOpen = true"
-                >
-                  {{ configuredIncome > 0 ? 'Somar ganho extra' : 'Informar renda' }}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-foreground hover:text-primary transition-colors"
-                title="Adicionar ou revisar ganhos do mês"
-                @click="incomeSheetOpen = true"
-              >
-                {{ formatCurrency(configuredIncome) }}
-              </button>
-            </div>
-
-            <!-- 2. Contas -->
-            <div class="flex items-center justify-between gap-3 p-3.5 sm:flex-col sm:items-start sm:justify-between sm:p-4">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-medium text-muted-foreground">Suas contas</span>
-                  <Badge variant="secondary" class="px-1.5 py-0 text-[10px]">
-                    {{ totalBillsCount }}
-                  </Badge>
-                </div>
-                <span class="mt-0.5 block text-[11px] text-muted-foreground tabular-nums">
-                  Restam {{ formatCurrency(afterBillsAmount) }}
-                </span>
-              </div>
-
-              <div class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-foreground">
-                {{ formatCurrency(totalMonthBills) }}
-              </div>
-            </div>
-
-            <!-- 3. Quero guardar -->
-            <button
-              type="button"
-              class="group flex w-full items-center justify-between gap-3 p-3.5 text-left transition-colors hover:bg-muted/30 sm:flex-col sm:items-start sm:justify-between sm:p-4"
-              title="Definir ou editar meta de reserva do mês"
-              @click="openPlanDrawer"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-medium text-muted-foreground group-hover:text-foreground transition-colors">
-                    Quero guardar
-                  </span>
-                  <Badge
-                    v-if="configuredSavings > 0"
-                    :variant="isSavingsPaid ? 'success' : 'warning'"
-                    class="px-1.5 py-0 text-[10px]"
-                  >
-                    {{ isSavingsPaid ? 'OK' : 'Meta' }}
-                  </Badge>
-                  <Pencil v-else class="h-3 w-3 text-muted-foreground opacity-60 group-hover:opacity-100 group-hover:text-primary" />
-                </div>
-                <span class="mt-0.5 block text-[11px] text-muted-foreground">
-                  {{
-                    configuredSavings > 0
-                      ? isSavingsPaid
-                        ? 'Já separado'
-                        : 'Ajustar meta'
-                      : 'Definir meta'
-                  }}
-                </span>
-              </div>
-
-              <div class="shrink-0 text-right sm:mt-2 sm:text-left text-base sm:text-xl font-bold tracking-tight tabular-nums text-primary">
-                {{ formatCurrency(configuredSavings) }}
-              </div>
-            </button>
-          </div>
-        </div>
-      </CardContent>
+    <!-- 1. RESUMO DO MÊS: livre pra gastar + régua da renda -->
+    <Card class="overflow-hidden">
+      <MonthSummary
+        :loading="loading && pendingItems.length === 0 && paidItems.length === 0"
+        :title="hasPartner ? `Livre pra gastar, ${myShortName}` : 'Livre pra gastar'"
+        :income="configuredIncome"
+        :incomes-count="incomesEntriesCount"
+        :paid="myPaidBillsTotal"
+        :pending="myPendingBillsTotal"
+        :bills-count="myOwnPendingBills.length"
+        :savings="configuredSavings"
+        :savings-paid="isSavingsPaid"
+        :free="freeToSpendAmount"
+        :free-per-week="freePerWeekAmount"
+        :show-couple="hasPartner"
+        :can-close-month="configuredIncome > 0 && endOfMonthLeftover == null"
+        :format-currency="formatCurrency"
+        @income="incomeSheetOpen = true"
+        @savings="openPlanDrawer"
+        @couple="coupleDrawerOpen = true"
+        @checkin="openCheckinDrawer"
+      />
 
       <!-- Faixa discreta de Patrimônio Guardado -->
       <RouterLink
@@ -1232,40 +1087,7 @@ async function handleDashboardDeleteRecurring() {
 
     <!-- 2. CONTROLE DE VISÃO (Individual vs Casal) + PROGRESSO INTEGRADO -->
     <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-      <div class="inline-flex items-center rounded-xl border border-border bg-card p-1 shadow-2xs">
-        <button
-          type="button"
-          class="rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
-          :class="
-            scopeFilter === 'individual'
-              ? 'bg-secondary text-foreground font-semibold shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground'
-          "
-          @click="scopeFilter = 'individual'"
-        >
-          Individual
-        </button>
-
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
-          :class="
-            scopeFilter === 'shared'
-              ? 'bg-secondary text-foreground font-semibold shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground'
-          "
-          @click="scopeFilter = 'shared'"
-        >
-          <Users class="h-3.5 w-3.5 text-primary" />
-          <span>Casal</span>
-          <span
-            v-if="sharedItemsCount > 0"
-            class="rounded-full bg-muted px-1.5 py-0 text-[10px] font-semibold text-muted-foreground"
-          >
-            {{ sharedItemsCount }}
-          </span>
-        </button>
-      </div>
+      <Segmented v-model="scopeFilter" :options="scopeOptions" label="Quais contas mostrar" />
 
       <!-- Direita: Quando em Individual mostra barra de progresso enxuta; quando em Casal mostra placar do casal -->
       <div
@@ -1273,7 +1095,8 @@ async function handleDashboardDeleteRecurring() {
         class="flex items-center gap-2 sm:gap-3 text-xs text-muted-foreground"
       >
         <span class="whitespace-nowrap">
-          <strong class="text-foreground">{{ filteredPaidItems.length }}</strong>/<strong class="text-foreground sm:hidden">{{ filteredTotalCount }}</strong><span class="hidden sm:inline"> de <strong class="text-foreground">{{ filteredTotalCount }}</strong> quitadas</span>
+          <strong class="text-foreground">{{ filteredPaidItems.length }}</strong> de
+          <strong class="text-foreground">{{ filteredTotalCount }}</strong><span class="hidden sm:inline"> quitadas</span>
           ({{ filteredProgressPercent }}%)
         </span>
         <Progress
@@ -1301,53 +1124,12 @@ async function handleDashboardDeleteRecurring() {
     </div>
 
     <!-- SELETOR MOBILE: FALTA PAGAR vs JÁ PAGUEI (enxuga rolagem no celular; na Web ficam lado a lado) -->
-    <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-1 md:hidden">
-      <button
-        type="button"
-        class="flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors"
-        :class="
-          mobileBillsTab === 'pending'
-            ? 'bg-primary text-primary-foreground shadow-2xs'
-            : 'text-muted-foreground hover:text-foreground'
-        "
-        @click="mobileBillsTab = 'pending'"
-      >
-        <span>Falta Pagar</span>
-        <span
-          class="rounded-full px-1.5 py-0.5 text-[10px]"
-          :class="
-            mobileBillsTab === 'pending'
-              ? 'bg-primary-foreground/20 text-primary-foreground'
-              : 'bg-muted text-muted-foreground'
-          "
-        >
-          {{ filteredPendingItems.length }}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        class="flex items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition-colors"
-        :class="
-          mobileBillsTab === 'paid'
-            ? 'bg-primary text-primary-foreground shadow-2xs'
-            : 'text-muted-foreground hover:text-foreground'
-        "
-        @click="mobileBillsTab = 'paid'"
-      >
-        <span>Já Paguei</span>
-        <span
-          class="rounded-full px-1.5 py-0.5 text-[10px]"
-          :class="
-            mobileBillsTab === 'paid'
-              ? 'bg-primary-foreground/20 text-primary-foreground'
-              : 'bg-muted text-muted-foreground'
-          "
-        >
-          {{ filteredPaidItems.length }}
-        </span>
-      </button>
-    </div>
+    <Segmented
+      v-model="mobileBillsTab"
+      :options="billsTabOptions"
+      label="Situação das contas"
+      class="flex w-full md:hidden"
+    />
 
     <!-- 3. GRADE PRINCIPAL WEB: FALTA PAGAR | JÁ PAGUEI -->
     <section class="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -1358,7 +1140,7 @@ async function handleDashboardDeleteRecurring() {
       >
         <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
           <div class="flex items-center gap-2">
-            <CardTitle class="text-sm font-semibold">Falta Pagar</CardTitle>
+            <CardTitle class="text-sm font-semibold">Falta pagar</CardTitle>
             <Skeleton v-if="loading && pendingItems.length === 0" class="h-5 w-6 rounded-full" />
             <Badge v-else :variant="filteredPendingItems.length > 0 ? 'warning' : 'secondary'">
               {{ filteredPendingItems.length }}
@@ -1367,6 +1149,12 @@ async function handleDashboardDeleteRecurring() {
           <Skeleton v-if="loading && pendingItems.length === 0" class="h-5 w-24" />
           <span v-else class="text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
             {{ formatCurrency(filteredPendingTotal) }}
+            <span
+              v-if="filteredPendingItems.some((i) => i.kind === 'savings')"
+              class="block text-right text-[11px] font-normal text-muted-foreground"
+            >
+              com a reserva
+            </span>
           </span>
         </CardHeader>
 
@@ -1410,14 +1198,22 @@ async function handleDashboardDeleteRecurring() {
               class="group flex items-start justify-between gap-3 px-4 py-3.5 sm:items-center sm:px-5 hover:bg-muted/40 transition-colors"
               :class="item.kind === 'savings' ? 'bg-primary/5' : ''"
             >
-              <div class="flex min-w-0 flex-1 items-start gap-2.5 overflow-hidden sm:items-center">
-                <PiggyBank v-if="item.kind === 'savings'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-primary" />
-                <CreditCard v-else-if="item.kind === 'invoice'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+                <DateTile
+                  :day="item.kind === 'savings' ? null : item.dueDay"
+                  :month="dueMonthLabel"
+                  :tone="item.kind === 'savings' ? 'savings' : item.status"
+                >
+                  <PiggyBank v-if="item.kind === 'savings'" class="h-5 w-5" />
+                  <CreditCard v-else-if="item.kind === 'invoice'" class="h-5 w-5" />
+                  <Receipt v-else class="h-5 w-5" />
+                </DateTile>
                 <div class="min-w-0 flex-1 overflow-hidden">
                   <TruncatedText
                     :text="item.title"
-                    class="text-sm font-medium text-foreground"
+                    class="text-sm font-semibold text-foreground"
                   />
+                  <span v-if="item.dueDay" class="sr-only">Vencimento dia {{ item.dueDay }}</span>
 
                   <div class="mt-1 flex flex-wrap items-center gap-1.5">
                     <Badge
@@ -1471,7 +1267,8 @@ async function handleDashboardDeleteRecurring() {
                   <button
                     v-if="(item.kind === 'recurring' || item.kind === 'transaction' || item.kind === 'invoice') && isAddedByMe(item)"
                     type="button"
-                    class="hidden sm:group-hover:inline-flex p-1 text-muted-foreground hover:text-red-500 transition-colors"
+                    class="hidden p-1 text-muted-foreground transition-opacity hover:text-red-500 focus-visible:opacity-100 sm:inline-flex sm:opacity-0 sm:group-hover:opacity-100"
+                    :aria-label="`Excluir ${item.title}`"
                     :title="item.kind === 'recurring' ? 'Pausar ou excluir conta fixa' : 'Excluir conta'"
                     @click="handleRemovePending(item)"
                   >
@@ -1491,7 +1288,7 @@ async function handleDashboardDeleteRecurring() {
       >
         <CardHeader class="flex flex-row items-center justify-between border-b border-border py-3.5 px-5">
           <div class="flex items-center gap-2">
-            <CardTitle class="text-sm font-semibold">Já Paguei</CardTitle>
+            <CardTitle class="text-sm font-semibold">Já paguei</CardTitle>
             <Skeleton v-if="loading && paidItems.length === 0" class="h-5 w-6 rounded-full" />
             <Badge v-else variant="success">
               {{ filteredPaidItems.length }}
@@ -1556,9 +1353,11 @@ async function handleDashboardDeleteRecurring() {
               class="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 hover:bg-muted/40 transition-colors"
               :class="item.kind === 'savings' ? 'bg-primary/5' : ''"
             >
-              <div class="flex min-w-0 flex-1 items-start gap-2.5 overflow-hidden sm:items-center">
-                <PiggyBank v-if="item.kind === 'savings'" class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-primary" />
-                <CheckCircle2 v-else class="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div class="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+                <DateTile :tone="item.kind === 'savings' ? 'savings' : 'paid'">
+                  <PiggyBank v-if="item.kind === 'savings'" class="h-5 w-5" />
+                  <Check v-else class="h-5 w-5" />
+                </DateTile>
                 <div class="min-w-0 flex-1 overflow-hidden">
                   <TruncatedText
                     :text="item.title"

@@ -46,8 +46,8 @@
   align-items: center;
   gap: 0.4rem;
   padding: 0.6rem 1.25rem;
-  background: var(--dp-green);
-  color: white;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
   font-size: 0.95rem;
   font-weight: 600;
   border-radius: 0.5rem;
@@ -224,7 +224,7 @@
 
 .crud-form-input:focus,
 .crud-form-select:focus {
-  border-color: var(--dp-green);
+  border-color: hsl(var(--primary));
 }
 
 .crud-form-row {
@@ -241,8 +241,8 @@
 
 .crud-btn-primary {
   padding: 0.6rem 1.25rem;
-  background: var(--dp-green);
-  color: white;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
   font-size: 0.95rem;
   font-weight: 600;
   border: none;

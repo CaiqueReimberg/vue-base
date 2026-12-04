@@ -326,7 +326,7 @@ async function handleRemoveContribution(goal: SavingsGoal, contribId: string) {
             <div>
               <div class="flex items-center gap-1.5">
                 <Target class="h-4 w-4 text-primary" />
-                <span class="text-xs font-semibold uppercase tracking-wide text-primary">
+                <span class="text-xs font-semibold text-primary">
                   Acumulado nas metas
                 </span>
               </div>

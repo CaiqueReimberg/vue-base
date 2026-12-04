@@ -486,7 +486,7 @@ async function handleDeleteRecord(rec: VehicleRecord) {
               <div class="flex items-center gap-2">
                 <Gauge class="h-4 w-4 text-primary" />
                 <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <p class="text-[10px] font-semibold text-muted-foreground">
                     KM Atual
                   </p>
                   <p class="text-sm font-bold text-foreground">

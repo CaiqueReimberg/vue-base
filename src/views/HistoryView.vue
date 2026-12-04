@@ -232,7 +232,7 @@ async function openMonthInDashboard(ym: string) {
         <Card class="border-emerald-500/25 bg-emerald-500/5">
           <CardContent class="p-4 sm:p-5">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+              <span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                 Guardado no período
               </span>
               <PiggyBank class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />

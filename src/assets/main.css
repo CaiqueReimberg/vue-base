@@ -60,3 +60,8 @@ html.dp-hide-values .tabular-nums {
     font-size: 16px !important;
   }
 }
+
+/* No tema claro os campos ficam brancos; com a cor da página pareciam desabilitados */
+html[data-theme='light'] :is(input, select, textarea).bg-background {
+  background-color: hsl(var(--card));
+}

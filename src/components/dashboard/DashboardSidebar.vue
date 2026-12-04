@@ -371,7 +371,7 @@ function logout() {
           >
             <div
               v-if="mobileOpen || !collapsed"
-              class="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none"
+              class="px-2.5 pb-0.5 text-[11px] font-semibold text-muted-foreground select-none"
             >
               {{ group.title }}
             </div>
@@ -394,7 +394,7 @@ function logout() {
                 class="flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors"
                 :class="
                   (item.exact ? isExactActive : isActive)
-                    ? 'bg-secondary text-foreground font-semibold shadow-2xs dark:bg-primary dark:text-primary-foreground dark:shadow-sm'
+                    ? 'bg-primary/10 text-primary font-semibold dark:bg-primary dark:text-primary-foreground'
                     : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                 "
                 @click.prevent="navigate()"
@@ -419,7 +419,7 @@ function logout() {
           class="flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors"
           :class="
             route.name === 'profile'
-              ? 'bg-secondary text-foreground font-semibold dark:bg-primary dark:text-primary-foreground'
+              ? 'bg-primary/10 text-primary font-semibold dark:bg-primary dark:text-primary-foreground'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           "
         >

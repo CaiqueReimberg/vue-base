@@ -19,8 +19,6 @@ import {
   Sun,
 } from 'lucide-vue-next'
 
-const config = useRuntimeConfig()
-const appVersion = config.public.appVersion || '1.0.0'
 const STORAGE_KEY = 'dp-sidebar-collapsed'
 
 const sidebarCollapsed = ref(false)
@@ -326,11 +324,6 @@ function handleGoBack() {
         </RouterView>
       </div>
 
-      <footer class="dashboard-footer border-t border-border/60 py-4 px-6 text-center text-[11px] text-muted-foreground">
-        <span>DuoPact Finanças a dois</span>
-        <span class="mx-1.5">•</span>
-        <span class="font-mono font-medium">v{{ appVersion }}</span>
-      </footer>
     </div>
   </div>
 </template>

@@ -765,7 +765,7 @@ async function confirmRemove() {
         <Card v-if="topCategory" class="border-amber-500/25 bg-amber-500/5">
           <CardContent class="p-5">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+              <span class="text-xs font-semibold text-amber-700 dark:text-amber-400">
                 Maior gasto por categoria
               </span>
               <Flame class="h-4 w-4 text-amber-600 dark:text-amber-400" />

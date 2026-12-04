@@ -481,7 +481,7 @@ async function confirmRemove() {
 
         <!-- 1. Seletor Visual de Categoria -->
         <div class="space-y-2">
-          <label class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <label class="text-xs font-semibold text-muted-foreground">
             Categoria
           </label>
           <div class="grid grid-cols-3 gap-2">

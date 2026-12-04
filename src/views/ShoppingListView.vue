@@ -485,7 +485,7 @@ onMounted(() => {
               <div class="flex h-6 w-6 items-center justify-center rounded-md bg-primary/15 text-primary">
                 <component :is="aisle.icon" class="h-3.5 w-3.5" />
               </div>
-              <CardTitle class="text-xs font-bold uppercase tracking-wider text-foreground">
+              <CardTitle class="text-xs font-bold text-foreground">
                 {{ aisle.label }}
               </CardTitle>
             </div>

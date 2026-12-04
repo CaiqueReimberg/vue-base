@@ -567,7 +567,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="status.preview.totalOwnCount > 0" class="text-right">
-            <span class="block text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span class="block text-[10px] text-muted-foreground">
               Total seu no aviso
             </span>
             <span class="text-sm font-bold tabular-nums text-foreground">

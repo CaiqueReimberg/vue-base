@@ -403,7 +403,7 @@ async function handleSaveForm() {
                   <Sparkles class="h-4 w-4" />
                 </div>
                 <div>
-                  <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  <p class="text-xs font-bold text-muted-foreground">
                     {{ hasPartner ? 'Equilíbrio da Casa no Mês' : 'Ritmo de Conclusões no Mês' }}
                   </p>
                   <p class="text-xs text-muted-foreground">

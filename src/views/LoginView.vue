@@ -3,14 +3,10 @@ import { ref, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth/auth.store'
 import { authApi } from '@/api/auth.api'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/segmented'
+import MonthBar from '@/components/dashboard/MonthBar.vue'
 import { HeartHandshake } from 'lucide-vue-next'
 
 const config = useRuntimeConfig()
@@ -35,8 +31,13 @@ function getTokenFromResponse(res: { access_token?: string }): string | null {
   return res.access_token ?? null
 }
 
-function setMode(next: Mode) {
-  mode.value = next
+const modeOptions = [
+  { value: 'login', label: 'Entrar' },
+  { value: 'register', label: 'Criar conta' },
+]
+
+function setMode(next: string) {
+  mode.value = next as Mode
   error.value = ''
 }
 
@@ -136,130 +137,111 @@ async function submit() {
 </script>
 
 <template>
-  <div class="flex min-h-dvh items-center justify-center bg-background p-4">
-    <Card class="w-full max-w-sm">
-      <CardHeader class="items-center text-center pb-4">
-        <div class="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+  <div class="grid min-h-dvh grid-rows-[auto_1fr] bg-background lg:grid-cols-2 lg:grid-rows-1">
+    <aside class="flex flex-col justify-between gap-8 border-b border-border bg-month p-6 text-month-foreground lg:border-b-0 lg:border-r lg:p-12">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <HeartHandshake class="h-5 w-5" />
         </div>
-        <CardTitle class="text-xl">DuoPact</CardTitle>
-        <CardDescription>
-          {{
-            mode === 'login'
-              ? 'Entre para gerenciar suas finanças e contas do mês'
-              : 'Crie sua conta para organizar a vida financeira a dois'
-          }}
-        </CardDescription>
-      </CardHeader>
+        <span class="font-display text-lg font-bold">DuoPact</span>
+      </div>
 
-      <CardContent>
-        <!-- Mode Switcher (shadcn Tabs look) -->
-        <div
-          class="mb-5 grid grid-cols-2 rounded-lg bg-secondary p-1"
-          role="tablist"
-          aria-label="Login ou cadastro"
-        >
-          <button
-            type="button"
-            role="tab"
-            class="rounded-md py-1.5 text-xs font-medium transition-all"
-            :class="
-              mode === 'login'
-                ? 'bg-card text-foreground shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            :aria-selected="mode === 'login'"
-            @click="setMode('login')"
-          >
-            Entrar
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class="rounded-md py-1.5 text-xs font-medium transition-all"
-            :class="
-              mode === 'register'
-                ? 'bg-card text-foreground shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            :aria-selected="mode === 'register'"
-            @click="setMode('register')"
-          >
-            Criar conta
-          </button>
+      <div class="max-w-lg">
+        <h1 class="text-balance text-3xl font-extrabold leading-[1.05] tracking-tight sm:text-4xl lg:text-6xl">
+          O mês de vocês, do salário ao que sobra
+        </h1>
+        <p class="mt-4 max-w-md text-sm leading-relaxed text-month-foreground/75">
+          Veja o que já foi pago, o que ainda vence, quanto vai para a reserva e quanto está livre.
+        </p>
+
+        <div class="mt-8 hidden lg:block" aria-hidden="true">
+          <MonthBar :paid="30" :pending="28" :savings="14" :free="28" />
+          <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-month-foreground/80">
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-emerald-400" />Pago</li>
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-amber-400" />Contas a pagar</li>
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-sky-300" />Guardar</li>
+            <li class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm bg-month-foreground" />Livre</li>
+          </ul>
         </div>
+      </div>
+
+      <p class="hidden text-xs text-month-foreground/60 lg:block">Versão {{ appVersion }}</p>
+    </aside>
+
+    <main class="flex items-start justify-center px-5 py-8 lg:items-center lg:p-12">
+      <div class="w-full max-w-sm">
+        <Segmented
+          :model-value="mode"
+          :options="modeOptions"
+          label="Entrar ou criar conta"
+          class="mb-6 flex w-full"
+          @update:model-value="setMode"
+        />
 
         <form class="space-y-4" @submit.prevent="submit">
           <div
             v-if="error"
-            class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
+            role="alert"
+            class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300"
           >
             {{ error }}
           </div>
 
-          <div v-if="mode === 'register'" class="space-y-1.5">
-            <label for="register-name" class="block text-xs font-medium text-foreground">
-              Nome
-            </label>
-            <input
-              id="register-name"
-              v-model="name"
-              type="text"
-              autocomplete="name"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="Seu nome"
-              required
-            />
-          </div>
+        <div v-if="mode === 'register'" class="space-y-1.5">
+          <label for="register-name" class="block text-xs font-semibold text-foreground">Nome</label>
+          <Input
+            id="register-name"
+            v-model="name"
+            type="text"
+            autocomplete="name"
+            placeholder="Seu nome"
+            class="h-11 bg-card"
+            required
+          />
+        </div>
 
-          <div class="space-y-1.5">
-            <label for="login-email" class="block text-xs font-medium text-foreground">
-              Email
-            </label>
-            <input
-              id="login-email"
-              v-model="email"
-              type="email"
-              autocomplete="email"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="seu@email.com"
-              required
-            />
-          </div>
+        <div class="space-y-1.5">
+          <label for="login-email" class="block text-xs font-semibold text-foreground">Email</label>
+          <Input
+            id="login-email"
+            v-model="email"
+            type="email"
+            autocomplete="email"
+            placeholder="seu@email.com"
+            class="h-11 bg-card"
+            required
+          />
+        </div>
 
-          <div class="space-y-1.5">
-            <label for="login-password" class="block text-xs font-medium text-foreground">
-              Senha
-            </label>
-            <input
-              id="login-password"
-              v-model="password"
-              type="password"
-              :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="••••••••"
-              required
-              minlength="6"
-            />
-          </div>
+        <div class="space-y-1.5">
+          <label for="login-password" class="block text-xs font-semibold text-foreground">Senha</label>
+          <Input
+            id="login-password"
+            v-model="password"
+            type="password"
+            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+            placeholder="Mínimo de 6 caracteres"
+            minlength="6"
+            class="h-11 bg-card"
+            required
+          />
+        </div>
 
-          <div v-if="mode === 'register'" class="space-y-1.5">
-            <label for="register-password-confirm" class="block text-xs font-medium text-foreground">
-              Confirmar senha
-            </label>
-            <input
-              id="register-password-confirm"
-              v-model="passwordConfirm"
-              type="password"
-              autocomplete="new-password"
-              class="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="Repita a senha"
-              required
-              minlength="6"
-            />
-          </div>
+        <div v-if="mode === 'register'" class="space-y-1.5">
+          <label for="register-password-confirm" class="block text-xs font-semibold text-foreground">Confirmar senha</label>
+          <Input
+            id="register-password-confirm"
+            v-model="passwordConfirm"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Repita a senha"
+            minlength="6"
+            class="h-11 bg-card"
+            required
+          />
+        </div>
 
-          <Button type="submit" class="w-full" :disabled="loading">
+          <Button type="submit" size="lg" class="h-11 w-full" :disabled="loading">
             {{
               loading
                 ? mode === 'login'
@@ -271,13 +253,7 @@ async function submit() {
             }}
           </Button>
         </form>
-
-        <div class="mt-5 text-center text-[11px] text-muted-foreground">
-          <span>DuoPact</span>
-          <span class="mx-1">•</span>
-          <span class="font-mono">v{{ appVersion }}</span>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </main>
   </div>
 </template>

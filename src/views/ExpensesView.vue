@@ -349,9 +349,6 @@ function secondaryMeta(tx: Transaction): string {
           <h1 class="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
             Gastos Pontuais
           </h1>
-          <Badge variant="secondary" class="text-[11px] font-semibold">
-            Destrinchado
-          </Badge>
         </div>
         <p class="mt-0.5 text-xs text-muted-foreground sm:text-sm">
           Acompanhe para onde foram as compras avulsas do dia a dia (padaria, mercado, lazer, farmácia) por categoria.
