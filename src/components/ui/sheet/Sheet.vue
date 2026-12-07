@@ -80,7 +80,7 @@ watch(
         aria-modal="true"
       >
         <aside
-          class="pointer-events-auto flex max-h-[90dvh] w-full max-w-xl flex-col rounded-t-2xl border-t border-x border-border bg-card text-card-foreground shadow-2xl"
+          class="pointer-events-auto flex max-h-[90dvh] w-full max-w-xl flex-col rounded-t-2xl pb-[env(safe-area-inset-bottom)] border-t border-x border-border bg-card text-card-foreground shadow-2xl"
         >
           <!-- Handle pill superior estilo Bottom Drawer -->
           <div class="flex justify-center pt-3 pb-1" @click="closeSheet">

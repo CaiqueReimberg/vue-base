@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import DashboardSidebar from '@/components/dashboard/DashboardSidebar.vue'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { useAuthStore } from '@/stores/auth/auth.store'
 import { useThemeStore } from '@/stores/theme/theme.store'
 import { useToastStore } from '@/stores/toast/toast.store'
@@ -103,6 +104,15 @@ watch(
     checkRouteModuleAccess(route.path)
   },
 )
+
+// Com o menu aberto no celular, o fundo não deve rolar (o iOS rola a página por trás)
+watch(mobileOpen, (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
+})
+
+onUnmounted(() => {
+  document.body.style.overflow = ''
+})
 
 function toggleCollapse() {
   sidebarCollapsed.value = !sidebarCollapsed.value
@@ -326,10 +336,21 @@ function handleGoBack() {
         </RouterView>
       </div>
 
-      <footer class="dashboard-footer border-t border-border/60 py-4 px-6 text-center text-[11px] text-muted-foreground">
-        <span>DuoPact Finanças a dois</span>
-        <span class="mx-1.5">•</span>
-        <span class="font-mono font-medium">v{{ appVersion }}</span>
+      <footer class="dashboard-footer flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border/60 px-6 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-[11px] text-muted-foreground">
+        <div>
+          <span>DuoPact Finanças a dois</span>
+          <span class="mx-1.5">•</span>
+          <span class="font-mono font-medium">v{{ appVersion }}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <Sun class="h-3.5 w-3.5" aria-hidden="true" />
+          <Switch
+            :model-value="isDark"
+            aria-label="Tema escuro"
+            @update:model-value="themeStore.setTheme($event ? 'dark' : 'light')"
+          />
+          <Moon class="h-3.5 w-3.5" aria-hidden="true" />
+        </div>
       </footer>
     </div>
   </div>
@@ -421,6 +442,7 @@ function handleGoBack() {
     position: sticky;
     top: 0;
     z-index: 30;
+    padding-top: calc(0.6rem + env(safe-area-inset-top));
     background: hsl(var(--card) / 0.94);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);

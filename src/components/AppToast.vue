@@ -101,7 +101,7 @@ function close(id: number) {
 
 @media (max-width: 480px) {
   .toast-container {
-    top: 0.5rem;
+    top: max(0.5rem, env(safe-area-inset-top));
     right: 0.5rem;
     left: 0.5rem;
     max-width: none;

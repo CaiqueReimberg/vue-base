@@ -273,9 +273,9 @@ function logout() {
     }"
     aria-label="Menu principal"
   >
-    <div class="flex h-full flex-col justify-between p-3">
+    <div class="sidebar__inner flex h-full flex-col justify-between gap-3 overflow-y-auto overscroll-contain p-3 md:gap-0 md:overflow-visible">
       <!-- Brand + Context Switcher + Grouped Navigation -->
-      <div class="flex min-h-0 flex-1 flex-col gap-3.5">
+      <div class="flex flex-col gap-3.5 md:min-h-0 md:flex-1">
         <div class="flex h-10 shrink-0 items-center gap-2.5 px-2">
           <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
             <HeartHandshake class="h-4 w-4" />
@@ -363,7 +363,7 @@ function logout() {
         </div>
 
         <!-- Navigation por Categorias -->
-        <nav class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-0.5" aria-label="Navegação">
+        <nav class="space-y-4 pr-0.5 md:min-h-0 md:flex-1 md:overflow-y-auto" aria-label="Navegação">
           <div
             v-for="(group, groupIdx) in navGroups"
             :key="group.id"
@@ -525,9 +525,15 @@ function logout() {
     bottom: 0;
     z-index: 50;
     width: min(16rem, 86vw);
-    min-height: 100dvh;
+    min-height: 0;
     transform: translateX(-100%);
     box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12);
+  }
+
+  /* Respeita o notch e a barra inferior do iPhone */
+  .sidebar__inner {
+    padding-top: calc(0.75rem + env(safe-area-inset-top));
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
 
   .sidebar--mobile-open {
