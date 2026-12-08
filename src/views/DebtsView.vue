@@ -41,11 +41,11 @@ const DEBT_CATEGORIES: Array<{
   shortLabel: string
   icon: any
 }> = [
-  { value: 'car', label: 'Veículo / Financiamento', shortLabel: 'Veículo', icon: Car },
+  { value: 'other', label: 'Imposto / Conta Parcelada', shortLabel: 'Imposto / Conta', icon: Receipt },
   { value: 'home', label: 'Casa / Imóvel', shortLabel: 'Casa / Imóvel', icon: Home },
-  { value: 'personal_loan', label: 'Empréstimo Pessoal', shortLabel: 'Empréstimo', icon: Landmark },
+  { value: 'car', label: 'Veículo / Financiamento', shortLabel: 'Veículo', icon: Car },
   { value: 'student', label: 'Estudos / Faculdade', shortLabel: 'Estudos', icon: GraduationCap },
-  { value: 'other', label: 'Outro Parcelamento', shortLabel: 'Outro', icon: Receipt },
+  { value: 'personal_loan', label: 'Empréstimo Pessoal', shortLabel: 'Empréstimo', icon: Landmark },
 ]
 
 const DEBT_CATEGORY_LABELS: Record<DebtCategory, string> = {
@@ -53,8 +53,18 @@ const DEBT_CATEGORY_LABELS: Record<DebtCategory, string> = {
   home: 'Casa / Imóvel',
   personal_loan: 'Empréstimo',
   student: 'Estudos',
-  other: 'Outro',
+  other: 'Imposto / Conta',
 }
+
+const INSTALLMENT_CHIPS = [2, 3, 4, 6, 10, 12, 24, 36]
+
+const QUICK_DEBT_PRESETS: Array<{ title: string; installments: number; category: DebtCategory }> = [
+  { title: 'IPTU', installments: 10, category: 'other' },
+  { title: 'IPVA', installments: 5, category: 'car' },
+  { title: 'Seguro', installments: 6, category: 'other' },
+  { title: 'Compra parcelada', installments: 10, category: 'other' },
+  { title: 'Financiamento', installments: 36, category: 'car' },
+]
 
 function getCategoryIcon(cat?: DebtCategory | null) {
   return DEBT_CATEGORIES.find((c) => c.value === cat)?.icon ?? Receipt
@@ -214,8 +224,8 @@ function openCreate() {
   editingId.value = null
   description.value = ''
   amount.value = ''
-  installmentTotal.value = 12
-  debtCategory.value = 'car'
+  installmentTotal.value = 10
+  debtCategory.value = 'other'
   occurredAt.value = new Date().toISOString().slice(0, 10)
   referenceMonth.value = filterReferenceMonth.value || currentReferenceMonth()
   isShared.value = false
@@ -397,10 +407,10 @@ async function confirmRemove() {
     <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div>
         <h1 class="text-xl font-bold tracking-tight text-foreground">
-          Financiamentos & Parcelas
+          Parcelados & Dívidas
         </h1>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          Quanto pesa no mês com carro, casa, empréstimos e parcelamentos.
+          Acompanhe IPTU, IPVA, seguro, compras parceladas e financiamentos mês a mês até a última parcela.
         </p>
       </div>
 
@@ -450,8 +460,8 @@ async function confirmRemove() {
     <!-- Drawer (Sheet) de Cadastro / Edição -->
     <Sheet
       v-model:open="isFormOpen"
-      :title="isEditing ? 'Editar parcela / financiamento' : 'Novo financiamento ou parcelamento'"
-      description="Escolha a categoria e informe quanto paga por mês."
+      :title="isEditing ? 'Editar gasto parcelado' : 'Novo gasto parcelado'"
+      description="Ideal para IPTU, IPVA, seguro, compras parceladas ou financiamentos."
     >
       <div v-if="editLoading" class="space-y-5 py-2">
         <div class="space-y-2">
@@ -503,16 +513,39 @@ async function confirmRemove() {
           </div>
         </div>
 
+        <!-- Atalhos Rápidos quando criando -->
+        <div v-if="!isEditing" class="space-y-1.5">
+          <span class="block text-[11px] font-medium text-muted-foreground">
+            Sugestões rápidas:
+          </span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="preset in QUICK_DEBT_PRESETS"
+              :key="preset.title"
+              type="button"
+              class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+              :class="
+                description === preset.title
+                  ? 'border-primary bg-primary/10 text-primary font-semibold'
+                  : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+              "
+              @click="description = preset.title; installmentTotal = preset.installments; debtCategory = preset.category"
+            >
+              {{ preset.title }} ({{ preset.installments }}x)
+            </button>
+          </div>
+        </div>
+
         <!-- 2. Nome e Valor da Parcela -->
         <div class="space-y-1.5">
           <label for="debt-desc" class="text-xs font-medium text-foreground">
-            Nome / Descrição
+            O que está parcelado?
           </label>
           <input
             id="debt-desc"
             v-model="description"
             type="text"
-            placeholder="Ex: Financiamento do Apê, Parcela do Carro..."
+            placeholder="Ex: IPTU, IPVA, Seguro, Notebook, Financiamento..."
             required
             class="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
@@ -521,19 +554,19 @@ async function confirmRemove() {
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label for="debt-amount" class="text-xs font-medium text-foreground">
-              Parcela mensal
+              Valor da parcela
             </label>
             <CurrencyInput
               id="debt-amount"
               v-model="amount"
-              placeholder="2.500,00"
+              placeholder="180,00"
               required
             />
           </div>
 
           <div class="space-y-1.5">
             <label for="debt-installments" class="text-xs font-medium text-foreground">
-              Prazo (parcelas)
+              Número de parcelas
             </label>
             <input
               id="debt-installments"
@@ -542,11 +575,29 @@ async function confirmRemove() {
               step="1"
               min="1"
               max="600"
-              placeholder="36"
+              placeholder="10"
               required
               class="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="mr-1 text-[11px] text-muted-foreground">Parcelas rápidas:</span>
+          <button
+            v-for="n in INSTALLMENT_CHIPS"
+            :key="n"
+            type="button"
+            class="rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition-colors"
+            :class="
+              Number(installmentTotal) === n
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+            "
+            @click="installmentTotal = n"
+          >
+            {{ n }}x
+          </button>
         </div>
 
         <!-- 3. Competência, Data e Divisão com o Par -->

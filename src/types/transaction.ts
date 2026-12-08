@@ -97,6 +97,7 @@ export interface DebtExpenseCreateInput {
   installmentTotal: number
   description: string
   occurredAt: string
+  dueDate?: string
   debtCategory: DebtCategory
   referenceMonth?: string
   isShared?: boolean

@@ -36,6 +36,7 @@ import { recurringApi } from '@/api/recurring.api'
 import { transactionsApi } from '@/api/transactions.api'
 import { usersApi } from '@/api/users.api'
 import type { Card as CreditCardItem } from '@/types/card'
+import { formatPeriodLabel, shiftReferenceMonth } from '@/utils/month'
 import { isMyResource, ownerBadgeLabel, payerBadgeLabel, personShortName } from '@/utils/owner'
 import type { DebtCategory } from '@/types/transaction'
 import {
@@ -53,6 +54,7 @@ import {
   GraduationCap,
   Home,
   Landmark,
+  Layers,
   PauseCircle,
   Pencil,
   PiggyBank,
@@ -163,10 +165,37 @@ const spotDate = ref('')
 const spotCategoryId = ref('')
 const spotCategoryManual = ref(false)
 const expenseCategories = ref<CategoryItem[]>([])
-const billInstallments = ref<number | ''>(36)
-const billDebtCategory = ref<DebtCategory>('car')
+const billInstallments = ref<number | ''>(10)
+const billDebtCategory = ref<DebtCategory>('other')
 const billShared = ref(false)
 const submitting = ref(false)
+
+const INSTALLMENT_COUNT_CHIPS = [2, 3, 4, 6, 10, 12, 24, 36]
+
+const QUICK_INSTALLMENT_PRESETS: Array<{
+  title: string
+  installments: number
+  category: DebtCategory
+}> = [
+  { title: 'IPTU', installments: 10, category: 'other' },
+  { title: 'IPVA', installments: 5, category: 'car' },
+  { title: 'Seguro', installments: 6, category: 'other' },
+  { title: 'Matrícula / Curso', installments: 6, category: 'student' },
+  { title: 'Compra parcelada', installments: 10, category: 'other' },
+  { title: 'Financiamento', installments: 36, category: 'car' },
+]
+
+const installmentEndMonthLabel = computed(() => {
+  const count = Math.max(Number(billInstallments.value) || 1, 1)
+  const ym = referenceMonth.value || new Date().toISOString().slice(0, 7)
+  return formatPeriodLabel(shiftReferenceMonth(ym, count - 1))
+})
+
+const installmentEstimatedTotal = computed(() => {
+  const amt = Number(billAmount.value) || 0
+  const count = Math.max(Number(billInstallments.value) || 1, 1)
+  return amt * count
+})
 
 const quickCategoryChips = computed(() => expenseCategories.value.slice(0, 8))
 
@@ -200,11 +229,11 @@ const DEBT_CATEGORIES: Array<{
   shortLabel: string
   icon: any
 }> = [
-  { value: 'car', shortLabel: 'Veículo', icon: Car },
+  { value: 'other', shortLabel: 'Imposto / Conta', icon: Receipt },
   { value: 'home', shortLabel: 'Casa / Imóvel', icon: Home },
-  { value: 'personal_loan', shortLabel: 'Empréstimo', icon: Landmark },
+  { value: 'car', shortLabel: 'Veículo', icon: Car },
   { value: 'student', shortLabel: 'Estudos', icon: GraduationCap },
-  { value: 'other', shortLabel: 'Outro', icon: Receipt },
+  { value: 'personal_loan', shortLabel: 'Empréstimo', icon: Landmark },
 ]
 
 // Filtro de visão: apenas Individual (padrão) e Casal
@@ -577,7 +606,18 @@ function defaultDateForActiveMonth(): string {
   return `${activeYm}-01`
 }
 
+function applyInstallmentPreset(preset: {
+  title: string
+  installments: number
+  category: DebtCategory
+}) {
+  billName.value = preset.title
+  billInstallments.value = preset.installments
+  billDebtCategory.value = preset.category
+}
+
 function switchAddMode(mode: AddExpenseMode) {
+  const previousMode = addMode.value
   addMode.value = mode
   if (mode === 'card_invoice') {
     if (myCards.value.length > 0) {
@@ -587,13 +627,14 @@ function switchAddMode(mode: AddExpenseMode) {
       loadMyCardsForMonth()
     }
   } else {
-    billName.value = ''
-    billAmount.value = ''
-    billDueDay.value = 10
-    spotDate.value = defaultDateForActiveMonth()
-    spotCategoryId.value = ''
-    spotCategoryManual.value = false
-    billShared.value = scopeFilter.value === 'shared' && hasPartner.value
+    // Se estava em Fatura Cartão, limpa o nome automático do cartão; caso contrário preserva o que a pessoa já digitou!
+    if (previousMode === 'card_invoice') {
+      billName.value = ''
+      billAmount.value = ''
+    }
+    if (!spotDate.value) {
+      spotDate.value = defaultDateForActiveMonth()
+    }
   }
 }
 
@@ -608,8 +649,8 @@ function openAddDrawer(mode?: AddExpenseMode) {
   spotDate.value = defaultDateForActiveMonth()
   spotCategoryId.value = ''
   spotCategoryManual.value = false
-  billInstallments.value = 36
-  billDebtCategory.value = 'car'
+  billInstallments.value = 10
+  billDebtCategory.value = 'other'
   billShared.value = scopeFilter.value === 'shared' && hasPartner.value
   addDrawerOpen.value = true
   loadMyCardsForMonth()
@@ -703,15 +744,24 @@ async function submitNewBill() {
       })) as { deduplicated?: boolean; name?: string } | undefined
       wasDeduplicated = Boolean(res?.deduplicated)
     } else {
+      const totalParcels = Math.max(Number(billInstallments.value) || 1, 1)
       await transactionsApi.createDebtExpense({
         description: displayTitle,
         amount,
-        installmentTotal: Math.max(Number(billInstallments.value) || 1, 1),
+        installmentTotal: totalParcels,
         debtCategory: billDebtCategory.value,
         occurredAt: new Date(`${ym}-${dayStr}T12:00:00`).toISOString(),
+        dueDate: `${ym}-${dayStr}`,
         referenceMonth: ym,
         isShared: billShared.value,
       })
+      mobileBillsTab.value = 'pending'
+      toastStore.success(
+        `${displayTitle} cadastrado em ${totalParcels} parcelas (1ª em ${periodLabel.value})!`,
+      )
+      addDrawerOpen.value = false
+      await dashboardStore.fetchSummary(ym)
+      return
     }
 
     toastStore.success(
@@ -1666,19 +1716,27 @@ async function handleDashboardDeleteRecurring() {
     </section>
 
     <!-- ============================================================ -->
-    <!-- DRAWER 1: COMPRA PONTUAL (JÁ PAGA), CONTA FIXA, FATURA OU FINANCIAMENTO -->
+    <!-- DRAWER 1: COMPRA PONTUAL, CONTA FIXA, PARCELADO OU FATURA -->
     <!-- ============================================================ -->
     <Sheet
       v-model:open="addDrawerOpen"
-      :title="addMode === 'spot' ? 'Registrar compra pontual' : 'Adicionar gasto ao mês'"
+      :title="
+        addMode === 'spot'
+          ? 'Registrar compra pontual'
+          : addMode === 'debt'
+            ? 'Cadastrar gasto parcelado'
+            : 'Adicionar gasto ao mês'
+      "
       :description="
         addMode === 'spot'
-          ? 'Para gastos do dia a dia que você já pagou (dinheiro, Pix ou débito) e já quer abater do saldo livre.'
-          : 'Cadastre uma conta fixa, fatura de cartão (com valor variável por mês) ou financiamento.'
+          ? 'Para gastos à vista que você já pagou (dinheiro, Pix ou débito) e já quer abater do saldo livre.'
+          : addMode === 'debt'
+            ? 'Ideal para IPTU, IPVA, seguro, boleto parcelado ou financiamento: aparece em Falta Pagar mês a mês até a última parcela.'
+            : 'Cadastre uma conta mensal fixa ou a fatura do seu cartão de crédito.'
       "
     >
-      <form class="space-y-5" @submit.prevent="submitNewBill">
-        <!-- Seletor: Compra Pontual vs Conta Fixa vs Fatura Cartão vs Financiamento -->
+      <form class="space-y-4" @submit.prevent="submitNewBill">
+        <!-- Seletor: Compra Pontual vs Conta Fixa vs Parcelado vs Fatura Cartão -->
         <div class="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1 sm:grid-cols-4">
           <button
             type="button"
@@ -1712,6 +1770,20 @@ async function handleDashboardDeleteRecurring() {
             type="button"
             class="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
             :class="
+              addMode === 'debt'
+                ? 'bg-background text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="switchAddMode('debt')"
+          >
+            <Layers class="h-3.5 w-3.5 text-primary" />
+            <span>Parcelado</span>
+          </button>
+
+          <button
+            type="button"
+            class="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
+            :class="
               addMode === 'card_invoice'
                 ? 'bg-background text-foreground shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -1720,20 +1792,6 @@ async function handleDashboardDeleteRecurring() {
           >
             <CreditCard class="h-3.5 w-3.5" />
             <span>Fatura Cartão</span>
-          </button>
-
-          <button
-            type="button"
-            class="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all"
-            :class="
-              addMode === 'debt'
-                ? 'bg-background text-foreground shadow-2xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="switchAddMode('debt')"
-          >
-            <Car class="h-3.5 w-3.5" />
-            <span>Financiamento</span>
           </button>
         </div>
 
@@ -1756,6 +1814,29 @@ async function handleDashboardDeleteRecurring() {
               @click="billName = preset"
             >
               {{ preset }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Sugestões de 1 toque para Gasto Parcelado (IPTU, IPVA, Seguro, etc.) -->
+        <div v-if="addMode === 'debt'" class="space-y-1.5">
+          <span class="block text-[11px] font-medium text-muted-foreground">
+            Atalhos comuns (já preenche sugestão de parcelas):
+          </span>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="preset in QUICK_INSTALLMENT_PRESETS"
+              :key="preset.title"
+              type="button"
+              class="rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors"
+              :class="
+                billName === preset.title
+                  ? 'border-primary bg-primary/10 text-primary font-semibold'
+                  : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
+              "
+              @click="applyInstallmentPreset(preset)"
+            >
+              {{ preset.title }} ({{ preset.installments }}x)
             </button>
           </div>
         </div>
@@ -1854,38 +1935,14 @@ async function handleDashboardDeleteRecurring() {
           </div>
         </template>
 
-        <!-- Se for Financiamento, mostra os ícones de categoria -->
-        <div v-if="addMode === 'debt'" class="space-y-2">
-          <label class="text-xs font-medium text-foreground">
-            Tipo de financiamento
-          </label>
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="cat in DEBT_CATEGORIES"
-              :key="cat.value"
-              type="button"
-              class="flex flex-col items-center justify-center gap-1.5 rounded-xl border p-2.5 text-center transition-all"
-              :class="
-                billDebtCategory === cat.value
-                  ? 'border-primary bg-primary/10 text-primary font-semibold'
-                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
-              "
-              @click="billDebtCategory = cat.value"
-            >
-              <component :is="cat.icon" class="h-4 w-4" />
-              <span class="text-[11px]">{{ cat.shortLabel }}</span>
-            </button>
-          </div>
-        </div>
-
         <div v-if="addMode !== 'card_invoice'" class="space-y-1.5">
           <label class="text-xs font-medium text-foreground">
             {{
               addMode === 'spot'
                 ? 'O que você comprou?'
                 : addMode === 'recurring'
-                  ? 'Nome da conta'
-                  : 'Nome do financiamento / parcela'
+                  ? 'Nome da conta mensal'
+                  : 'O que está parcelado?'
             }}
           </label>
           <input
@@ -1896,7 +1953,7 @@ async function handleDashboardDeleteRecurring() {
                 ? 'Ex: Pão na padaria, Feira, Farmácia...'
                 : addMode === 'recurring'
                   ? 'Ex: Luz, Internet, Condomínio, Aluguel...'
-                  : 'Ex: Financiamento Carro, Parcela Casa...'
+                  : 'Ex: IPTU, IPVA, Seguro, Geladeira, Financiamento...'
             "
             required
             class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -1906,11 +1963,17 @@ async function handleDashboardDeleteRecurring() {
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <label class="text-xs font-medium text-foreground">
-              {{ addMode === 'spot' ? 'Valor pago' : 'Valor no mês' }}
+              {{
+                addMode === 'spot'
+                  ? 'Valor pago'
+                  : addMode === 'debt'
+                    ? 'Valor de cada parcela'
+                    : 'Valor no mês'
+              }}
             </label>
             <CurrencyInput
               v-model="billAmount"
-              :placeholder="addMode === 'spot' ? '15,00' : '150,00'"
+              :placeholder="addMode === 'spot' ? '15,00' : '180,00'"
               required
             />
           </div>
@@ -1938,6 +2001,114 @@ async function handleDashboardDeleteRecurring() {
               placeholder="Dia 10"
               class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
+          </div>
+        </div>
+
+        <!-- Pergunta direta "É parcelado?" quando a pessoa está em Compra Pontual ou Conta Fixa -->
+        <div
+          v-if="addMode === 'spot' || addMode === 'recurring'"
+          class="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/25 px-3 py-2"
+        >
+          <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Layers class="h-3.5 w-3.5 text-primary shrink-0" />
+            <span>
+              {{
+                addMode === 'recurring'
+                  ? 'Tem prazo para acabar (ex: IPTU em 10x)?'
+                  : 'Essa compra foi dividida em parcelas?'
+              }}
+            </span>
+          </span>
+          <button
+            type="button"
+            class="shrink-0 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+            @click="switchAddMode('debt')"
+          >
+            Definir parcelas
+          </button>
+        </div>
+
+        <!-- Bloco Completo de Parcelamento (quando addMode === 'debt') -->
+        <div v-if="addMode === 'debt'" class="space-y-3.5 rounded-xl border border-primary/25 bg-primary/[0.04] p-3.5">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-foreground">
+                Número de parcelas
+              </label>
+              <span class="text-[11px] text-muted-foreground">
+                1ª parcela em {{ periodLabel }}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                v-for="n in INSTALLMENT_COUNT_CHIPS"
+                :key="n"
+                type="button"
+                class="rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors"
+                :class="
+                  Number(billInstallments) === n
+                    ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                "
+                @click="billInstallments = n"
+              >
+                {{ n }}x
+              </button>
+
+              <div class="ml-auto flex items-center gap-1.5">
+                <span class="text-[11px] text-muted-foreground">Outro:</span>
+                <input
+                  v-model.number="billInstallments"
+                  type="number"
+                  min="1"
+                  max="600"
+                  placeholder="10"
+                  required
+                  class="flex h-8 w-20 rounded-lg border border-input bg-background px-2.5 text-center text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Resumo dinâmico das parcelas -->
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background px-3 py-2 text-xs">
+            <span class="font-medium text-foreground">
+              {{ Math.max(Number(billInstallments) || 1, 1) }}x
+              <template v-if="Number(billAmount) > 0">
+                de <strong class="tabular-nums text-primary">{{ formatCurrency(Number(billAmount)) }}</strong>
+                <span class="text-muted-foreground">
+                  (Total <span class="tabular-nums">{{ formatCurrency(installmentEstimatedTotal) }}</span>)
+                </span>
+              </template>
+            </span>
+            <span class="text-[11px] text-muted-foreground">
+              Última em <strong class="text-foreground">{{ installmentEndMonthLabel }}</strong>
+            </span>
+          </div>
+
+          <!-- Tipo do parcelamento em pílulas leves -->
+          <div class="space-y-1.5">
+            <label class="block text-[11px] font-medium text-muted-foreground">
+              Categoria do parcelamento
+            </label>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="cat in DEBT_CATEGORIES"
+                :key="cat.value"
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-all"
+                :class="
+                  billDebtCategory === cat.value
+                    ? 'border-primary bg-primary/15 text-primary font-semibold'
+                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                "
+                @click="billDebtCategory = cat.value"
+              >
+                <component :is="cat.icon" class="h-3.5 w-3.5" />
+                <span>{{ cat.shortLabel }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1974,20 +2145,6 @@ async function handleDashboardDeleteRecurring() {
           </select>
         </div>
 
-        <div v-if="addMode === 'debt'" class="space-y-1.5">
-          <label class="text-xs font-medium text-foreground">
-            Prazo do contrato (nº de parcelas)
-          </label>
-          <input
-            v-model.number="billInstallments"
-            type="number"
-            min="1"
-            max="600"
-            placeholder="Ex: 36"
-            class="flex h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          />
-        </div>
-
         <button
           type="button"
           class="flex h-10 w-full items-center justify-between rounded-lg border px-3 py-2 text-xs transition-colors"
@@ -2020,7 +2177,9 @@ async function handleDashboardDeleteRecurring() {
                 ? 'Salvando...'
                 : addMode === 'spot'
                   ? 'Registrar gasto pago'
-                  : 'Salvar no mês'
+                  : addMode === 'debt'
+                    ? `Cadastrar ${Math.max(Number(billInstallments) || 1, 1)} parcelas`
+                    : 'Salvar no mês'
             }}
           </Button>
         </div>

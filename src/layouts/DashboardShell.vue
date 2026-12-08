@@ -137,7 +137,7 @@ const breadcrumbs = computed<BreadcrumbItem[]>(() => {
   } else if (path.startsWith('/expenses')) {
     items.push({ label: 'Gastos Pontuais' })
   } else if (path.startsWith('/debts')) {
-    items.push({ label: 'Financiamentos & Parcelas' })
+    items.push({ label: 'Parcelados & Dívidas' })
   } else if (path.startsWith('/invoices')) {
     items.push({ label: 'Análise de Faturas' })
   } else if (path.startsWith('/monthly-control')) {

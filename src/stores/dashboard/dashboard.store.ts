@@ -196,7 +196,7 @@ function debtCategoryLabel(value?: DebtCategory | null): string | null {
     home: 'Moradia',
     personal_loan: 'Empréstimo',
     student: 'Estudos',
-    other: 'Outros',
+    other: 'Imposto / Parcelado',
   }
   return value ? labels[value] : null
 }
@@ -214,7 +214,7 @@ function groupLabelForTransaction(tx: Transaction): string {
 function transactionSourceLabel(tx: Transaction): string {
   if (tx.card?.name) return `Cartão ${tx.card.name}`
   if (tx.account?.name) return `Conta ${tx.account.name}`
-  if (tx.kind === 'debt') return 'Dívida / Financiamento'
+  if (tx.kind === 'debt') return 'Parcelado'
   return tx.type === 'expense' ? 'Compra pontual' : 'Movimentação'
 }
 
